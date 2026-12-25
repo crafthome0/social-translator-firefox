@@ -25,6 +25,8 @@ export interface ContentKinds {
   channelNames: boolean;
   /** Hashtag labels. The `#` and the link target are always left as they are. */
   hashtags: boolean;
+  /** Menus, tabs, buttons, and other interface labels. */
+  menus: boolean;
   /**
    * Text inside code blocks. Off by default because real code must stay verbatim,
    * but chat users routinely use a code block purely to box ordinary prose.
@@ -101,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
     names: false,
     channelNames: true,
     hashtags: true,
+    menus: true,
     codeBlocks: false,
   },
   showToggle: true,
@@ -208,6 +211,7 @@ function mergeKinds(value: unknown): ContentKinds {
     names: boolOr(stored.names, defaults.names),
     channelNames: boolOr(stored.channelNames, defaults.channelNames),
     hashtags: boolOr(stored.hashtags, defaults.hashtags),
+    menus: boolOr(stored.menus, defaults.menus),
     codeBlocks: boolOr(stored.codeBlocks, defaults.codeBlocks),
   };
 }

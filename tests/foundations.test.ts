@@ -223,6 +223,19 @@ describe("settings", () => {
     expect(settings.codexModel.length).toBeGreaterThan(0);
   });
 
+  test("defaults menus on and merges old stored kinds", async () => {
+    expect((await loadSettings()).kinds.menus).toBe(true);
+    sync.data.settings = { kinds: { posts: false, codeBlocks: true } };
+    const merged = await loadSettings();
+    expect(merged.kinds.menus).toBe(true);
+    expect(merged.kinds.posts).toBe(false);
+    expect(merged.kinds.codeBlocks).toBe(true);
+    sync.data.settings = { kinds: { menus: "bogus" } };
+    expect((await loadSettings()).kinds.menus).toBe(true);
+    await saveSettings({ kinds: { ...merged.kinds, menus: false } });
+    expect((await loadSettings()).kinds.menus).toBe(false);
+  });
+
   test("merges old stored perSite and strips legacy googleApiKey", async () => {
     sync.data.settings = {
       preferredProvider: "google-official",

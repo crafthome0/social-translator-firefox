@@ -541,6 +541,7 @@ const persistKinds = (): void => {
       names: kindNames.checked,
       channelNames: kindChannels.checked,
       hashtags: kindHashtags.checked,
+      menus: settings.kinds.menus,
       codeBlocks: kindCode.checked,
     },
   });
