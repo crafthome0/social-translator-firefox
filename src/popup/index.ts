@@ -116,6 +116,8 @@ const overrideNative = el<HTMLInputElement>("override-native");
 const sourceAuto = el<HTMLInputElement>("source-auto");
 const sourceList = el<HTMLDivElement>("source-list");
 const siteList = el<HTMLDivElement>("site-list");
+const sitesOn = el<HTMLButtonElement>("sites-on");
+const sitesOff = el<HTMLButtonElement>("sites-off");
 const clearCacheButton = el<HTMLButtonElement>("clear-cache");
 const pruneCacheButton = el<HTMLButtonElement>("prune-cache");
 const cacheInfo = el<HTMLParagraphElement>("cache-info");
@@ -223,6 +225,18 @@ function buildSiteRows(): void {
     row.append(logo, name, box);
     siteList.append(row);
   }
+}
+
+for (const [button, on] of [[sitesOn, true], [sitesOff, false]] as const) {
+  button.addEventListener("click", () => {
+    for (const box of siteList.querySelectorAll<HTMLInputElement>("input[data-site]")) box.checked = on;
+    // One save for all sites; the functional patch keeps concurrent edits intact.
+    void saveSettings((current) => {
+      const perSite = { ...current.perSite };
+      for (const site of SITES) perSite[site.id] = on;
+      return { perSite };
+    });
+  });
 }
 
 /** Folds the sections the user left folded, and remembers each change on this device. */

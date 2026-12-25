@@ -30,6 +30,8 @@
       #site-list label { margin-bottom: 6px; }
       #site-list img { width: 16px; height: 16px; object-fit: contain; }
       #site-list span { flex: 1; }
+      .site-actions { display: flex; gap: 6px; }
+      .site-actions button { flex: 1; }
       .lang-row { display: flex; align-items: center; gap: 6px; }
       .lang-row input[type="checkbox"] { margin: 0; }
       .lang-row span { flex: 1; }
@@ -121,7 +123,12 @@
 
     <fieldset>
       <legend><button type="button" aria-expanded="true" aria-controls="site-list">사이트</button></legend>
-      <div id="site-list"></div>
+      <div id="site-list">
+        <div class="site-actions">
+          <button id="sites-on" type="button">전체 켜짐</button>
+          <button id="sites-off" type="button">전체 꺼짐</button>
+        </div>
+      </div>
     </fieldset>
 
     <button id="prune-cache" type="button">캐시 정리 (만료 · 1회성)</button>

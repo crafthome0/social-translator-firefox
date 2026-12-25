@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { SITES } from "../src/lib/sites";
+import { SITE_IDS, SITES } from "../src/lib/sites";
 
 interface WebView {
   navigate(url: string): Promise<void>;
@@ -15,7 +15,13 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const FAKE_API = `<script>
   const area = (name) => ({
     get: async (key) => JSON.parse(localStorage.getItem(name + key) ?? "{}"),
-    set: async (values) => { for (const key in values) localStorage.setItem(name + key, JSON.stringify({ [key]: values[key] })); },
+    set: async (values) => {
+      if (name === "sync:") {
+        window.__syncSetCalls = (window.__syncSetCalls ?? 0) + 1;
+        await new Promise((done) => setTimeout(done, 5));
+      }
+      for (const key in values) localStorage.setItem(name + key, JSON.stringify({ [key]: values[key] }));
+    },
   });
   window.browser = {
     storage: { sync: area("sync:"), local: area("local:"), onChanged: { addListener() {} } },
@@ -82,6 +88,88 @@ test("every site shows its own packaged logo beside its name", async () => {
     expect(src).toStartWith(`/logos/${SITES[index]!.id}.`);
     expect(width).toBeGreaterThan(0);
   });
+});
+
+test("site group offers 전체 켜짐 and 전체 꺼짐 buttons in the existing button style", async () => {
+  await run(`localStorage.clear()`);
+  await open();
+  const buttons = await run<{ text: string; type: string; inSite: boolean; sameStyle: boolean }[]>(
+    `["sites-on", "sites-off"].map((id) => {
+      const button = document.getElementById(id);
+      const fieldset = button.closest("fieldset");
+      const legend = fieldset.querySelector("legend").textContent;
+      const existing = getComputedStyle(document.getElementById("clear-cache"));
+      const style = getComputedStyle(button);
+      return {
+        text: button.textContent,
+        type: button.type,
+        inSite: legend === "사이트",
+        sameStyle: ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "cursor", "fontSize", "borderStyle"].every(
+          (key) => style[key] === existing[key],
+        ),
+      };
+    })`,
+  );
+  expect(buttons).toEqual([
+    { text: "전체 켜짐", type: "button", inSite: true, sameStyle: true },
+    { text: "전체 꺼짐", type: "button", inSite: true, sameStyle: true },
+  ]);
+});
+
+test("site bulk buttons change all checkboxes with one save and keep concurrent changes", async () => {
+  await run(`localStorage.clear()`);
+  await open();
+  expect(
+    await run<boolean>(`[...document.querySelectorAll("#site-list input[data-site]")].every((box) => box.checked)`),
+  ).toBe(true);
+
+  await run(`(() => {
+    window.__syncSetCalls = 0;
+    document.getElementById("sites-off").click();
+    const enabled = document.getElementById("enabled");
+    enabled.checked = false;
+    enabled.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await run(`(async () => {
+    while (true) {
+      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+      if (stored && stored.enabled === false && Object.values(stored.perSite).every((value) => value === false)) break;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(
+    await run<boolean>(`[...document.querySelectorAll("#site-list input[data-site]")].every((box) => !box.checked)`),
+  ).toBe(true);
+  const saved = await run<{ enabled: boolean; perSite: Record<string, boolean> }>(
+    `JSON.parse(localStorage.getItem("sync:settings")).settings`,
+  );
+  expect(saved.enabled).toBe(false);
+  expect(Object.keys(saved.perSite).sort()).toEqual([...SITE_IDS].sort());
+  expect(Object.values(saved.perSite).every((value) => value === false)).toBe(true);
+  expect(await run<number>(`window.__syncSetCalls`)).toBe(2);
+
+  await run(`(() => {
+    window.__syncSetCalls = 0;
+    document.getElementById("sites-on").click();
+  })()`);
+  await run(`(async () => {
+    while (true) {
+      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+      if (stored && Object.values(stored.perSite).every((value) => value === true)) break;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    await new Promise((done) => setTimeout(done, 30));
+  })()`);
+  expect(
+    await run<boolean>(`[...document.querySelectorAll("#site-list input[data-site]")].every((box) => box.checked)`),
+  ).toBe(true);
+  expect(await run<number>(`window.__syncSetCalls`)).toBe(1);
+  const after = await run<{ enabled: boolean; perSite: Record<string, boolean> }>(
+    `JSON.parse(localStorage.getItem("sync:settings")).settings`,
+  );
+  expect(after.enabled).toBe(false);
+  expect(Object.values(after.perSite).every((value) => value === true)).toBe(true);
+  await run(`localStorage.clear()`);
 });
 
 test("sections fold and stay as the user left them", async () => {

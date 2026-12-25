@@ -4,11 +4,11 @@
 
 ## English
 
-A browser extension that translates posts, messages, and documents inline on 16 sites. It supports four engines: Google web translation (default, no API key), Google Cloud Translation (your API key), any OpenAI-compatible API (base URL, key, model), and ChatGPT Codex via OAuth2 device login.
+A browser extension that translates posts, messages, and documents inline on 17 sites. It supports four engines: Google web translation (default, no API key), Google Cloud Translation (your API key), any OpenAI-compatible API (base URL, key, model), and ChatGPT Codex via OAuth2 device login.
 
 ### Supported sites
 
-All 16 sites are on by default: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, Tencent (`news.qq.com`, `new.qq.com`), Toutiao, Weibo, Baidu Tieba, Telegram Web, Weixin / QQ Web, Mail.ru, VK, Tencent Docs, Notion. Turn any site off in the popup; disabled sites and text kinds are left alone.
+All 17 sites are on by default: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, Tencent (`news.qq.com`, `new.qq.com`), Toutiao, Weibo, Baidu Tieba, Telegraph, Telegram Web, Weixin / QQ Web, Mail.ru, VK, Tencent Docs, Notion. Turn any site off in the popup; disabled sites and text kinds are left alone.
 
 ### Translation mode
 
@@ -68,15 +68,15 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 
 ### Supported URLs
 
-`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://tieba.baidu.com/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`
+`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://tieba.baidu.com/*`, `https://telegra.ph/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`
 
 ## 한국어
 
-16개 사이트의 글과 메시지를 원문 자리에서 번역하는 브라우저 확장 기능입니다. 번역 엔진은 Google 웹 번역(기본, 키 불필요), Google Cloud Translation(본인 API 키), OpenAI 호환 API(기본 URL, 키, 모델), ChatGPT Codex(OAuth2 기기 로그인)를 지원합니다.
+17개 사이트의 글과 메시지를 원문 자리에서 번역하는 브라우저 확장 기능입니다. 번역 엔진은 Google 웹 번역(기본, 키 불필요), Google Cloud Translation(본인 API 키), OpenAI 호환 API(기본 URL, 키, 모델), ChatGPT Codex(OAuth2 기기 로그인)를 지원합니다.
 
 ### 지원 사이트
 
-16개 사이트 모두 기본 켜짐입니다: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, Tencent(`news.qq.com`, `new.qq.com`), Toutiao, Weibo, Baidu Tieba, Telegram Web, Weixin / QQ Web, Mail.ru, VK, Tencent Docs, Notion. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다.
+17개 사이트 모두 기본 켜짐입니다: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, Tencent(`news.qq.com`, `new.qq.com`), Toutiao, Weibo, Baidu Tieba, Telegraph, Telegram Web, Weixin / QQ Web, Mail.ru, VK, Tencent Docs, Notion. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다.
 
 ### 번역 방식
 
@@ -136,4 +136,4 @@ bun run check-build
 
 ### 지원 주소
 
-`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://tieba.baidu.com/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`
+`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://tieba.baidu.com/*`, `https://telegra.ph/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`
