@@ -3,6 +3,15 @@ import { DEFAULT_PER_SITE, SITE_IDS, type SiteId } from "./sites";
 import { setCacheScope } from "./translate/scope";
 import { isProviderId, type ProviderId } from "./translate/types";
 
+/** Auto translates new text by itself; manual waits for the user to press translate. */
+export type TranslateMode = "auto" | "manual";
+
+export const TRANSLATE_MODES: readonly TranslateMode[] = ["auto", "manual"];
+
+export function isTranslateMode(value: unknown): value is TranslateMode {
+  return value === "auto" || value === "manual";
+}
+
 /** Which categories of text to translate. Off by default where it is intrusive. */
 export interface ContentKinds {
   /** Post and message bodies. */
@@ -28,6 +37,8 @@ export interface Settings {
   targetLanguage: string;
   /** Languages left untranslated (usually the user's own). */
   skipLanguages: string[];
+  /** Auto-translate, or translate only when the user presses the button. */
+  translateMode: TranslateMode;
   /** The one provider used; a failure is reported, never silently sent elsewhere. */
   preferredProvider: ProviderId;
   /**
@@ -68,6 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   enabled: true,
   targetLanguage: "ko",
   skipLanguages: ["ko"],
+  translateMode: "auto",
   preferredProvider: "google-free",
   openaiBaseUrl: "",
   openaiModel: "",
@@ -125,6 +137,9 @@ function merge(value: unknown): Settings {
     enabled: boolOr(stored.enabled, DEFAULT_SETTINGS.enabled),
     targetLanguage: stringOr(stored.targetLanguage, DEFAULT_SETTINGS.targetLanguage),
     skipLanguages: stringArrayOr(stored.skipLanguages, DEFAULT_SETTINGS.skipLanguages),
+    translateMode: isTranslateMode(stored.translateMode)
+      ? stored.translateMode
+      : DEFAULT_SETTINGS.translateMode,
     preferredProvider: isProviderId(stored.preferredProvider)
       ? stored.preferredProvider
       : DEFAULT_SETTINGS.preferredProvider,
