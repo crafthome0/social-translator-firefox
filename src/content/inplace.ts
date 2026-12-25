@@ -1,4 +1,5 @@
 import { PROCESSED_ATTR } from "./platforms/types";
+import { isEditable, isFormField } from "./safety";
 
 /**
  * Swaps translated text in place of the original, rather than appending it.
@@ -17,6 +18,9 @@ import { PROCESSED_ATTR } from "./platforms/types";
  *
  * Originals are retained so the swap can be reverted, which is needed because a
  * React re-render can restore the original strings under us.
+ *
+ * Nothing here writes to editable content: `captureText` skips it, and every write
+ * re-checks because an element can turn into an editor after it was translated.
  */
 
 const REPLACED_ATTR = "data-social-translator-replaced";
@@ -114,16 +118,13 @@ export interface Replacement {
    */
   clearPending(): void;
   apply(translations: readonly string[]): void;
-  /** True while our translated text is still the text in the DOM. */
-  isApplied(): boolean;
   /**
    * True when the DOM text no longer matches what this replacement was built
    * from — either it reverted to the original, or new text appeared.
    *
    * Expanding a truncated post is the latter case: measured on x.com, "Show more"
    * keeps the SAME text node and grows it (235 -> 286 chars), appending untranslated
-   * content. Comparing against `isApplied()` alone would report success and leave
-   * the appended half in the source language forever.
+   * content, which has to be translated too.
    */
   isStale(): boolean;
   revert(): void;
@@ -158,14 +159,15 @@ export function setCodeEnabled(enabled: boolean): void {
   translateCode = enabled;
 }
 
-export function installStyles(): void {
-  if (document.getElementById(STYLE_ID)) return;
+/** Document styles do not reach into a shadow root, so each root gets its own copy. */
+export function installStyles(root: Document | ShadowRoot = document): void {
+  if (root.getElementById(STYLE_ID)) return;
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = STYLES;
   // documentElement rather than head: this survives React re-rendering the app
   // root, and X mounts before <head> is settled.
-  document.documentElement.append(style);
+  (root instanceof Document ? root.documentElement : root).append(style);
 }
 
 /**
@@ -213,34 +215,27 @@ interface GroupMember {
 export function createReplacement(
   container: HTMLElement,
   body: HTMLElement,
-  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement } = {},
+  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string } = {},
 ): Replacement {
-  const nodes = collectTranslatableTextNodes(body);
-  const originals = nodes.map((node) => node.textContent ?? "");
-  /**
-   * One entry per non-blank line, not per text node.
-   *
-   * The translate endpoint silently drops `\n`: sending "A\n\nB\n\nC" as one string
-   * came back as a single run-on sentence with zero newlines, while sending the
-   * three lines as separate items came back correctly split (measured). X's own
-   * translation keeps the paragraphs, so ours has to as well. Blank lines are not
-   * sent at all — an empty string makes the endpoint reject the whole request with
-   * HTTP 400 — they are restored from the original separators instead.
-   */
-  const layout = nodes.map((_node, index) => splitLines(originals[index] ?? ""));
-  const lineIndex: { node: number; line: number }[] = [];
-  for (const [node, parts] of layout.entries()) {
-    for (const [line, text] of parts.lines.entries()) {
-      if (text.trim().length > 0) lineIndex.push({ node, line });
-    }
-  }
+  const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
   let showingOriginal = false;
   let toggle: HTMLButtonElement | null = null;
 
   const write = (values: readonly string[]): void => {
     nodes.forEach((node, index) => {
+      if (isEditable(node)) return;
       node.textContent = values[index] ?? node.textContent;
+    });
+  };
+
+  /**
+   * The only write allowed in an editor: taking our own text back out. A node that
+   * no longer holds our translation belongs to the page or the user, so it stays.
+   */
+  const restore = (): void => {
+    nodes.forEach((node, index) => {
+      if (applied && node.textContent === applied[index]) node.textContent = originals[index] ?? "";
     });
   };
 
@@ -255,7 +250,7 @@ export function createReplacement(
 
   const showTranslation = (): void => {
     const current = applied;
-    if (!current) return;
+    if (!current || isEditable(body)) return;
     write(current);
     showingOriginal = false;
     markReplaced();
@@ -263,7 +258,7 @@ export function createReplacement(
   };
 
   const showOriginal = (): void => {
-    write(originals);
+    restore();
     showingOriginal = true;
     body.removeAttribute(REPLACED_ATTR);
     if (toggle) setToggleLabel(toggle, TRANSLATION_TITLE);
@@ -313,7 +308,7 @@ export function createReplacement(
     // dedupe scope, so only the first message ever got a toggle.
     const scope = group ?? body.closest("article") ?? container;
     const mountPoint = group ?? options.toggleAnchor ?? body;
-    if (scope.querySelector(`[${TOGGLE_ATTR}]`)) return;
+    if (scope.querySelector(`[${TOGGLE_ATTR}]`) || isEditable(mountPoint)) return;
 
     const button = document.createElement("button");
     button.type = "button";
@@ -338,10 +333,8 @@ export function createReplacement(
     toggle = button;
   };
 
-  return {
-    segments: lineIndex.map(
-      ({ node, line }) => hashtagParts(layout[node]?.lines[line] ?? "").label,
-    ),
+  const replacement: Replacement = {
+    segments,
 
     markPending() {
       body.setAttribute(PENDING_ATTR, markKind(body));
@@ -352,45 +345,27 @@ export function createReplacement(
     },
 
     apply(translations) {
-      // Translated lines are written back into their original slots, so blank
-      // lines and separators survive exactly as the source had them.
-      const rebuilt = layout.map((parts) => ({ ...parts, lines: [...parts.lines] }));
-      lineIndex.forEach(({ node, line }, index) => {
-        const translated = translations[index];
-        if (translated === undefined || translated.length === 0) return;
-        const slot = rebuilt[node];
-        const original = slot?.lines[line];
-        if (!slot || original === undefined) return;
-        slot.lines[line] = restoreLayout(original, translated);
-      });
-      const next = nodes.map((_node, index) => {
-        const parts = rebuilt[index];
-        if (!parts) return originals[index] ?? "";
-        return joinLines(parts);
-      });
-      applied = next;
       body.removeAttribute(PENDING_ATTR);
+      // The block may have become an editor while the request was in flight.
+      if (isEditable(body)) return;
+      const next = rebuild(translations);
+      applied = next;
       // A translation identical to the source is not worth a toggle.
       const changed = next.some((value, index) => value !== originals[index]);
       write(next);
+      const root = body.getRootNode();
+      if (root instanceof ShadowRoot) installStyles(root);
       markReplaced();
+      liveBodies.set(body, replacement);
       container.setAttribute(PROCESSED_ATTR, "1");
       if (changed && showToggle && options.toggle !== false) mountToggle();
-    },
-
-    isApplied() {
-      // A React re-render restores the original strings without clearing our
-      // attribute, so the DOM content is compared rather than the marker.
-      const current = applied;
-      if (!current || !body.isConnected) return false;
-      return nodes.every((node, index) => node.textContent === current[index]);
     },
 
     isStale() {
       if (!body.isConnected) return true;
       // Text nodes are captured once; if the element now has different ones, the
       // post was expanded or re-rendered and this replacement no longer describes it.
-      const live = collectTranslatableTextNodes(body);
+      const live = collectTranslatableTextNodes(body, options);
       if (live.length !== nodes.length) return true;
       if (live.some((node, index) => node !== nodes[index])) return true;
       const current = applied;
@@ -404,7 +379,8 @@ export function createReplacement(
     },
 
     revert() {
-      write(originals);
+      restore();
+      liveBodies.delete(body);
       applied = null;
       showingOriginal = false;
       toggle?.remove();
@@ -417,6 +393,90 @@ export function createReplacement(
       }
     },
   };
+  return replacement;
+}
+
+/** Replacements whose translation is in the page, by the element that shows it. */
+const liveBodies = new WeakMap<Element, Replacement>();
+
+/** Takes translations back out of an element that has just become editable. */
+export function revertInside(el: Element): void {
+  const selector = `[${REPLACED_ATTR}]`;
+  for (const body of [el.closest(selector), ...el.querySelectorAll(selector)]) {
+    if (body && isEditable(el)) liveBodies.get(body)?.revert();
+  }
+}
+
+export interface CaptureOptions {
+  /** Site chrome inside a body, such as a message's own timestamp. */
+  ignore?: string;
+  /** Reads editable documents. Only for the overlay, which never writes to the page. */
+  readEditable?: boolean;
+}
+
+export interface Capture {
+  readonly nodes: readonly Text[];
+  readonly originals: readonly string[];
+  readonly segments: readonly string[];
+  /** New text per node, with each translation back in its original line slot. */
+  rebuild(translations: readonly string[]): string[];
+}
+
+export function captureText(body: HTMLElement, options: CaptureOptions = {}): Capture {
+  const nodes = collectTranslatableTextNodes(body, options);
+  const originals = nodes.map((node) => node.textContent ?? "");
+  /**
+   * One entry per non-blank line, not per text node.
+   *
+   * The translate endpoint silently drops `\n`: sending "A\n\nB\n\nC" as one string
+   * came back as a single run-on sentence with zero newlines, while sending the
+   * three lines as separate items came back correctly split (measured). X's own
+   * translation keeps the paragraphs, so ours has to as well. Blank lines are not
+   * sent at all — an empty string makes the endpoint reject the whole request with
+   * HTTP 400 — they are restored from the original separators instead.
+   */
+  const layout = originals.map(splitLines);
+  const lineIndex: { node: number; line: number }[] = [];
+  for (const [node, parts] of layout.entries()) {
+    for (const [line, text] of parts.lines.entries()) {
+      if (text.trim().length > 0) lineIndex.push({ node, line });
+    }
+  }
+  return {
+    nodes,
+    originals,
+    segments: lineIndex.map(
+      ({ node, line }) => hashtagParts(layout[node]?.lines[line] ?? "").label,
+    ),
+    rebuild(translations) {
+      // Translated lines are written back into their original slots, so blank
+      // lines and separators survive exactly as the source had them.
+      const rebuilt = layout.map((parts) => ({ ...parts, lines: [...parts.lines] }));
+      lineIndex.forEach(({ node, line }, index) => {
+        const translated = translations[index];
+        if (translated === undefined || translated.length === 0) return;
+        const slot = rebuilt[node];
+        const original = slot?.lines[line];
+        if (!slot || original === undefined) return;
+        slot.lines[line] = restoreLayout(original, translated);
+      });
+      return rebuilt.map(joinLines);
+    },
+  };
+}
+
+/** Whether a body still holds exactly these text nodes with this text. */
+export function sameText(
+  body: HTMLElement,
+  options: CaptureOptions,
+  nodes: readonly Text[],
+  texts: readonly string[],
+): boolean {
+  const live = collectTranslatableTextNodes(body, options);
+  return (
+    live.length === nodes.length &&
+    live.every((node, index) => node === nodes[index] && node.textContent === texts[index])
+  );
 }
 
 /**
@@ -472,8 +532,8 @@ function hashtagParts(line: string): { marker: string; label: string } {
 /** Minimum characters worth sending to a translator. */
 const MIN_SEGMENT_LENGTH = 2;
 
-/** `@handle`, `$TICKER`, or anything shaped like a URL or bare domain. */
-const IDENTIFIER = /^(?:[@$]\S+|(?:https?:\/\/|www\.)\S*|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)$/i;
+/** `@handle`, `$TICKER`, an email address, or anything shaped like a URL or bare domain. */
+const IDENTIFIER = /^(?:[@$]\S+|[^\s@]+@[^\s@]+\.[^\s@]+|(?:https?:\/\/|www\.)\S*|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)$/i;
 
 /**
  * A slug: ASCII words joined by `-`, `_` or `|`, with no spaces — the shape of a
@@ -496,6 +556,12 @@ const SLUG = /^[a-z0-9]+(?:[-_|][a-z0-9]+)+$/i;
  * from this rule, so real single-word prose in any other script still translates.
  */
 const BARE_TOKEN = /^[a-z0-9]+$/i;
+
+/** Text without a letter: counters, phone numbers, one-time codes. Never prose. */
+const NO_LETTERS = /^\P{L}+$/u;
+
+/** A labelled account id, as profile pages print it: `抖音号：abc123`. */
+const ACCOUNT_ID = /^(?:抖音号|小红书号|微信号|QQ号?|UID|ID)\s*[:：]/i;
 
 /**
  * A hashtag: `#` (or its fullwidth form) followed by its label.
@@ -522,7 +588,8 @@ function isLinkFragment(text: string, parent: HTMLElement): boolean {
   return IDENTIFIER.test(text) || /^[\s/:.\-–—|·]+$/.test(text);
 }
 
-function collectTranslatableTextNodes(root: HTMLElement): Text[] {
+function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions): Text[] {
+  const blocked = options.readEditable ? isFormField : isEditable;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const text = (node.textContent ?? "").trim();
@@ -537,10 +604,13 @@ function collectTranslatableTextNodes(root: HTMLElement): Text[] {
       // Timestamps are locale-formatted by the site, so they are never ours to
       // rewrite. Code is opt-in: verbatim by default, translatable when the user
       // has said their chats use code blocks for prose.
-      if (parent.closest("time")) return NodeFilter.FILTER_REJECT;
-      if (!translateCode && parent.closest("code, pre")) return NodeFilter.FILTER_REJECT;
+      if (parent.closest("time, address")) return NodeFilter.FILTER_REJECT;
+      if (options.ignore && parent.closest(options.ignore)) return NodeFilter.FILTER_REJECT;
+      if (blocked(node)) return NodeFilter.FILTER_REJECT;
+      // WeChat renders every plain chat message as a <pre>.
+      if (!translateCode && parent.closest("code, pre:not(.js_message_plain)")) return NodeFilter.FILTER_REJECT;
       // Identifiers stay verbatim whether or not they sit inside an anchor.
-      if (IDENTIFIER.test(text) || SLUG.test(text) || BARE_TOKEN.test(text)) {
+      if ([IDENTIFIER, SLUG, BARE_TOKEN, NO_LETTERS, ACCOUNT_ID].some((shape) => shape.test(text))) {
         return NodeFilter.FILTER_REJECT;
       }
       if (!translateHashtags && HASHTAG.test(text)) return NodeFilter.FILTER_REJECT;

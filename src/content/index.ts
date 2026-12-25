@@ -1,13 +1,17 @@
 import {
   createReplacement,
   installStyles,
+  revertInside,
   setCodeEnabled,
   setHashtagsEnabled,
   setToggleVisible,
   type Replacement,
 } from "./inplace";
+import { createOverlayReplacement, isOnScreen, renderOverlay } from "./overlay";
+import { isBeingEdited } from "./safety";
 import { discordAdapter } from "./platforms/discord";
 import { dismissNativeTranslation, readLangHint, xAdapter } from "./platforms/x";
+import { SITE_ADAPTERS } from "./platforms/sites";
 import type { PlatformAdapter, Target, TargetKind } from "./platforms/types";
 import { translateBatchInBackground } from "../lib/messages";
 import { getCached, primeCache, setCached } from "../lib/cache";
@@ -19,13 +23,13 @@ import { loadSettings, onSettingsChanged, type Settings } from "../lib/settings"
  * It does no translation itself. Network providers live in the background page,
  * which has permission to contact their endpoints.
  *
- * Both platforms virtualize their lists — elements are destroyed and recreated
+ * Most sites virtualize their lists — elements are destroyed and recreated
  * while scrolling — so state is keyed by container element in a `WeakMap`, and a
  * periodic sweep catches in-place mutations the observer misses and re-applies
  * translations that a React re-render reverted.
  */
 
-const ADAPTERS: PlatformAdapter[] = [discordAdapter, xAdapter];
+const ADAPTERS: PlatformAdapter[] = [discordAdapter, xAdapter, ...SITE_ADAPTERS];
 const SWEEP_INTERVAL_MS = 3000;
 /** Coalesces the observer's mutation bursts into one scan. */
 const SCAN_DEBOUNCE_MS = 250;
@@ -68,8 +72,10 @@ async function main(): Promise<void> {
 
   let scanQueued: ReturnType<typeof setTimeout> | undefined;
   function queueScan(): void {
-    clearTimeout(scanQueued);
-    scanQueued = setTimeout(() => {
+    // Not restarted by later mutations: a page that never goes quiet, such as a
+    // live comment stream, would otherwise postpone the scan forever.
+    scanQueued ??= setTimeout(() => {
+      scanQueued = undefined;
       void scan(adapter, settings);
     }, SCAN_DEBOUNCE_MS);
   }
@@ -84,6 +90,16 @@ async function main(): Promise<void> {
     observer.observe(root, { childList: true, subtree: true });
     observed = root;
   };
+
+  // Runs before the user can type, so our text never reaches what they save.
+  new MutationObserver((records) => {
+    for (const { target } of records) if (target instanceof Element) revertInside(target);
+    queueScan();
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["contenteditable"] });
+
+  if (adapter.display === "overlay") {
+    document.addEventListener("scroll", queueScan, { capture: true, passive: true });
+  }
 
   attach();
   queueScan();
@@ -109,21 +125,33 @@ async function scan(adapter: PlatformAdapter, settings: Settings): Promise<void>
   // Document-scoped because the immersive viewer renders outside the observed root.
   if (adapter.id === "x" && settings.overrideNative) dismissNativeTranslation(document);
 
+  const overlay = adapter.display === "overlay";
+  if (overlay) renderOverlay();
   for (const target of adapter.findTargets(root)) {
     if (!wantsKind(target.kind, settings)) continue;
 
     const existing = replacements.get(target.container);
     if (existing && !existing.isStale()) continue;
+    // Documents and chats are long and private: only what is being read is sent,
+    // and never a block the user is still typing.
+    if (overlay && (!isOnScreen(target.body) || isBeingEdited(target.body))) continue;
 
     // A stale entry means the post was expanded or React re-rendered it, so the
     // replacement is rebuilt against the current text nodes. Cached segments make
     // this free for the part that was already translated.
-    const replacement = createReplacement(target.container, target.body, {
-      toggle: target.toggleable === true,
-      ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
-      ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
-    });
-    if (replacement.segments.length === 0) continue;
+    const replacement = overlay
+      ? createOverlayReplacement(target.body, target)
+      : createReplacement(target.container, target.body, {
+          toggle: target.toggleable === true,
+          ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
+          ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
+          ...(target.ignore ? { ignore: target.ignore } : {}),
+        });
+    if (replacement.segments.length === 0) {
+      // Forgotten rather than kept, so text that was an editor is picked up afterwards.
+      replacements.delete(target.container);
+      continue;
+    }
     replacements.set(target.container, replacement);
     replacement.markPending();
     void retranslate(adapter, target, replacement, settings);
@@ -212,7 +240,6 @@ async function retranslate(
       texts: missing.map(([, text]) => text),
       targetLanguage: hint ? targetFor(hint, settings) : settings.targetLanguage,
       preferredProvider: settings.preferredProvider,
-      ...(settings.googleApiKey ? { googleApiKey: settings.googleApiKey } : {}),
       ...(hint ? { sourceLanguage: hint } : {}),
     });
 

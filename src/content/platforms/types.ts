@@ -1,3 +1,5 @@
+import type { SiteId } from "../../lib/sites";
+
 /** Marker attribute set on every element this extension has processed. */
 export const PROCESSED_ATTR = "data-social-translator";
 
@@ -30,10 +32,16 @@ export interface Target {
   readonly toggleGroup?: HTMLElement;
   /** Element the toggle mounts above. Defaults to `body`. */
   readonly toggleAnchor?: HTMLElement;
+  /** Selector for site chrome inside `body` that is not prose. */
+  readonly ignore?: string;
+  /** The body is an editable document. Honoured by the overlay only. */
+  readonly readEditable?: boolean;
 }
 
 export interface PlatformAdapter {
-  readonly id: "discord" | "x";
+  readonly id: SiteId;
+  /** `overlay` shows translations in a panel and leaves the page's DOM alone. */
+  readonly display?: "overlay";
   matches(url: URL): boolean;
   /**
    * The element to observe for new content. Narrower than document.body when

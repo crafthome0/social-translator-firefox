@@ -1,0 +1,144 @@
+import type { SiteId } from "../../lib/sites";
+
+/**
+ * Markup cut down from what each site really serves; text is shortened.
+ * `evidence` says how far that goes: `seen` was captured from a live public page
+ * without logging in, `source` follows the site's published client code, and
+ * `guess` only proves that our own selector works, not that the site matches it.
+ */
+export interface Fixture {
+  id: SiteId;
+  url: string;
+  evidence: "seen" | "source" | "guess";
+  html: string;
+  /** Every text that must be sent for translation, in any order. */
+  sent: string[];
+}
+
+/** A comment as bilibili nests it: components inside components' shadow roots. */
+const shadow = (tag: string, inner: string) =>
+  `<${tag}><template shadowrootmode="open">${inner}</template></${tag}>`;
+
+export const FIXTURES: Fixture[] = [
+  {
+    id: "douyin",
+    url: "https://www.douyin.com/jingxuan",
+    evidence: "seen",
+    html: `<div class="yk_ZBkpk"><div class="gkRBxZW6"><span data-feed-ad-click-refer="title">门开了，退路就没了</span></div>
+      <div class="rEDnbfEe"><span class="qpAHFYJ5" data-feed-ad-click-refer="name">@<span>乐乐的频道</span></span><span>12月11日</span></div></div>`,
+    sent: ["门开了，退路就没了"],
+  },
+  {
+    id: "xiaohongshu",
+    url: "https://www.rednote.com/explore",
+    evidence: "seen",
+    html: `<section><div class="footer"><a href="/discovery/item/1" class="title"><span>city的打工人有福了</span></a>
+      <div class="author-wrapper"><a class="author"><span class="name">王草莓的朋友圈</span></a></div></div></section>`,
+    sent: ["city的打工人有福了"],
+  },
+  {
+    id: "bilibili",
+    url: "https://www.bilibili.com/video/BV1",
+    evidence: "seen",
+    html: `<h1 class="video-title special-text-indent">为什么美国宁可逼出中国自研</h1>
+      <div class="basic-desc-info"><span class="desc-info-text">好痛苦，缩减到25分钟。</span></div>
+      <div class="video-page-card-small"><div class="info"><a><p class="title">选择大于努力的时代到了</p></a></div></div>
+      ${shadow(
+        "bili-comments",
+        shadow("bili-comment-thread-renderer", shadow("bili-comment-renderer", shadow("bili-rich-text", `<p id="contents"><span>最难找的一集</span></p>`))) +
+          shadow("bili-comment-box", `<p id="contents">请输入内容</p>`),
+      )}`,
+    sent: ["为什么美国宁可逼出中国自研", "好痛苦，缩减到25分钟。", "选择大于努力的时代到了", "最难找的一集"],
+  },
+  {
+    id: "qqnews",
+    url: "https://news.qq.com/rain/a/1",
+    evidence: "seen",
+    html: `<div class="content"><div class="content-article"><h1>女子带狗进火锅店</h1><p class="media-meta"><span>2026-12-24 22:17</span></p>
+      <div class="rich_media_content"><p>近日，视频引发热议。</p><p><strong>【来源：新京报】</strong></p></div></div></div>
+      <div class="qnr-collapse-text qnc-comment__content"><span><span class="qnc-emoji-text-parser qnc-comment__content">只要重罚一次当成典型</span></span></div>`,
+    sent: ["女子带狗进火锅店", "近日，视频引发热议。", "【来源：新京报】", "只要重罚一次当成典型"],
+  },
+  {
+    id: "toutiao",
+    url: "https://www.toutiao.com/article/1/",
+    evidence: "seen",
+    html: `<div class="article-content"><h1>珍贵画面！</h1><div class="article-meta"><span>2026-12-11 07:29</span></div>
+      <article class="syl-article-base tt-article-content"><p>他是中国航天事业奠基人。</p></article></div>
+      <div class="comment-info"><div class="user-name"><span class="name">暖心用户</span></div><div class="body"><p class="content">致敬伟大的科学家钱老！</p></div></div>
+      <div class="feed-card-article-l"><a class="title">中东大变局的机会真来了？</a></div>`,
+    sent: ["珍贵画面！", "他是中国航天事业奠基人。", "致敬伟大的科学家钱老！", "中东大变局的机会真来了？"],
+  },
+  {
+    id: "vk",
+    url: "https://vk.ru/team",
+    evidence: "seen",
+    html: `<div data-testid="showmoretext"><div data-testid="showmoretext-in"><div>Встречайте совершенно новый сайт <a href="/x">vk.app/Mbt0dDce</a></div><span role="button" tabindex="0">Показать ещё</span></div></div>
+      <div class="reply_author"><a class="author">Алина Балдина</a></div>
+      <div class="reply_text"><div id="wpt-1_2"><div class="wall_reply_text">Ссылка на магазин<br>Давайте дружить</div></div></div>`,
+    sent: ["Встречайте совершенно новый сайт", "Ссылка на магазин", "Давайте дружить"],
+  },
+  {
+    id: "mailru",
+    url: "https://mail.ru/",
+    evidence: "seen",
+    html: `<div class="news-main__text-wrapper"><div class="news-main__title"><p class="i-link-deco">МИД Финляндии вызвал посла</p></div></div>
+      <li class="news-item-container"><div class="news-item"><a class="news-item-link">Взрыв уничтожил дома</a></div></li>`,
+    sent: ["МИД Финляндии вызвал посла", "Взрыв уничтожил дома"],
+  },
+  {
+    id: "mailru",
+    url: "https://e.mail.ru/inbox/0:1:0/",
+    evidence: "guess",
+    html: `<h2 class="thread-subject">Счёт за декабрь</h2><div class="letter-body"><p>Добрый день, коллеги</p><p>ivan@example.ru</p></div>`,
+    sent: ["Счёт за декабрь", "Добрый день, коллеги"],
+  },
+  {
+    id: "kook",
+    url: "https://www.kookapp.cn/app/channels/1/2",
+    evidence: "source",
+    html: `<div class="message-right"><div class="message-content">今晚一起玩吗</div></div><div class="markdown-preview">服务器公告更新</div>`,
+    sent: ["今晚一起玩吗", "服务器公告更新"],
+  },
+  {
+    id: "telegram",
+    url: "https://web.telegram.org/a/#1",
+    evidence: "source",
+    html: `<div class="Message"><div class="content-inner"><div class="text-content clearfix with-meta">Привет, как дела<span class="MessageMeta">изменено 12:30</span></div></div></div>
+      <div class="bubble"><div class="bubble-content"><div class="message spoilers-container">До встречи завтра<span class="time">вчера 12:31</span></div></div></div>`,
+    sent: ["Привет, как дела", "До встречи завтра"],
+  },
+  {
+    id: "weixin",
+    url: "https://wx.qq.com/",
+    evidence: "source",
+    html: `<div class="message you"><div class="content"><h4 class="nickname">老王同学</h4><div class="bubble js_message_bubble"><div class="bubble_cont">
+      <div class="plain"><pre class="js_message_plain">明天几点见面？</pre></div></div></div></div></div>`,
+    sent: ["明天几点见面？"],
+  },
+  {
+    id: "tencentdocs",
+    url: "https://docs.qq.com/aio/p/1",
+    evidence: "seen",
+    html: `<div id="root-editable" contenteditable="false"><div class="sc-text-input-content" contenteditable="false" data-content-editable-leaf="true">
+      <span data-type="string-token">腾讯文档全端版本介绍</span></div></div>`,
+    sent: ["腾讯文档全端版本介绍"],
+  },
+  {
+    id: "tencentdocs",
+    url: "https://docs.qq.com/doc/p/1",
+    evidence: "seen",
+    // A Word document: canvas body, so only the outline can be read.
+    html: `<div class="headline"><div class="headline-text"><span class="headline-inner-text">我们收集的信息</span></div></div>
+      <div id="doc-editor"><canvas></canvas><div id="melo-hidden-editor" contenteditable="true" role="textbox">正在输入的内容</div></div>`,
+    sent: ["我们收集的信息"],
+  },
+  {
+    id: "notion",
+    url: "https://notion.notion.site/Page-1",
+    evidence: "seen",
+    html: `<div class="whenContentEditable" data-content-editable-root="true"><div class="notion-selectable notion-text-block"><div>
+      <div class="content-editable-leaf-rtl" contenteditable="false" data-content-editable-leaf="true">We look forward to working with <a href="/h">the security community</a></div></div></div></div>`,
+    sent: ["We look forward to working with", "the security community"],
+  },
+];
