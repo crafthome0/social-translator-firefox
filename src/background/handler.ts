@@ -1,5 +1,5 @@
 import { ext } from "../lib/browser";
-import type { BackgroundRequest, Reply, TranslateBatchRequest } from "../lib/messages";
+import type { BackgroundRequest, Reply, TranslateBatchRequest, TranslationErrorInfo } from "../lib/messages";
 import { loadSecrets, openAiKeyForBaseUrl } from "../lib/secrets";
 import { loadSettings } from "../lib/settings";
 import { translateBatch as translateViaCodex } from "../lib/translate/codex";
@@ -8,6 +8,7 @@ import {
   startLogin as codexStartLogin,
   status as codexAuthStatus,
 } from "../lib/translate/codex-auth";
+import { isReasoningEffort } from "../lib/translate/effort";
 import { translateBatch as translateViaGoogleFree } from "../lib/translate/google-free";
 import { translateBatch as translateViaGoogleOfficial } from "../lib/translate/google-official";
 import { listModels as listOpenAiCompatibleModels, translateBatch as translateViaOpenAiCompatible } from "../lib/translate/openai-compatible";
@@ -72,6 +73,8 @@ async function dispatch(message: BackgroundRequest): Promise<unknown> {
         openAiKeyForBaseUrl(secrets, settings.openaiBaseUrl),
       );
     }
+    case "translation-error":
+      return getTranslationError();
   }
 }
 
@@ -112,23 +115,77 @@ async function translateInSlot(
     return translateViaGoogleFree(texts, targetLanguage, sourceLanguage ?? "auto");
   }
   const [settings, secrets] = await Promise.all([loadSettings(), loadSecrets()]);
-  switch (provider) {
-    case "google-official":
-      return translateViaGoogleOfficial(texts, targetLanguage, secrets.googleApiKey, sourceLanguage);
-    case "openai-compatible":
-      return translateViaOpenAiCompatible(
+  try {
+    let results: TranslateResult[];
+    if (provider === "google-official") {
+      results = await translateViaGoogleOfficial(texts, targetLanguage, secrets.googleApiKey, sourceLanguage);
+    } else if (provider === "openai-compatible") {
+      results = await translateViaOpenAiCompatible(
         texts,
         targetLanguage,
         {
           baseUrl: settings.openaiBaseUrl,
           apiKey: openAiKeyForBaseUrl(secrets, settings.openaiBaseUrl),
           model: settings.openaiModel,
+          reasoningEffort: settings.openaiReasoningEffort,
         },
         sourceLanguage,
       );
-    case "codex":
-      return translateViaCodex(texts, targetLanguage, settings.codexModel, sourceLanguage);
+    } else {
+      results = await translateViaCodex(
+        texts,
+        targetLanguage,
+        settings.codexModel,
+        sourceLanguage,
+        settings.codexReasoningEffort,
+      );
+    }
+    if (provider === "openai-compatible" || provider === "codex") {
+      await clearTranslationError(provider);
+    }
+    return results;
+  } catch (error) {
+    if (provider === "openai-compatible" || provider === "codex") {
+      const effort =
+        provider === "openai-compatible" ? settings.openaiReasoningEffort : settings.codexReasoningEffort;
+      if (effort) {
+        const info: TranslationErrorInfo = {
+          provider,
+          message: error instanceof Error ? error.message : String(error),
+          model: provider === "openai-compatible" ? settings.openaiModel : settings.codexModel,
+          effort,
+        };
+        if (provider === "openai-compatible") info.baseUrl = settings.openaiBaseUrl;
+        await ext().storage.local.set({ [TRANSLATION_ERROR_KEY]: info });
+      }
+    }
+    throw error;
   }
+}
+
+const TRANSLATION_ERROR_KEY = "translationError";
+
+async function clearTranslationError(provider: "openai-compatible" | "codex"): Promise<void> {
+  const stored = await ext().storage.local.get(TRANSLATION_ERROR_KEY);
+  const value: unknown = stored[TRANSLATION_ERROR_KEY];
+  if (isTranslationErrorInfo(value) && value.provider === provider) {
+    await ext().storage.local.remove(TRANSLATION_ERROR_KEY);
+  }
+}
+
+async function getTranslationError(): Promise<TranslationErrorInfo | null> {
+  const stored = await ext().storage.local.get(TRANSLATION_ERROR_KEY);
+  const value: unknown = stored[TRANSLATION_ERROR_KEY];
+  return isTranslationErrorInfo(value) ? value : null;
+}
+
+function isTranslationErrorInfo(value: unknown): value is TranslationErrorInfo {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (record.provider !== "openai-compatible" && record.provider !== "codex") return false;
+  if (typeof record.message !== "string" || typeof record.model !== "string") return false;
+  if (!isReasoningEffort(record.effort)) return false;
+  return record.baseUrl === undefined || typeof record.baseUrl === "string";
 }
 
 const MAX_CONCURRENT_TRANSLATIONS = 2;
@@ -159,7 +216,8 @@ function parseMessage(value: unknown): BackgroundRequest | null {
     kind === "codex-status" ||
     kind === "codex-login-start" ||
     kind === "codex-logout" ||
-    kind === "openai-models"
+    kind === "openai-models" ||
+    kind === "translation-error"
   ) {
     return { kind };
   }

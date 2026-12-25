@@ -73,6 +73,8 @@
       <label><span>기본 URL</span><input id="openai-base-url" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" /></label>
       <label><span>API 키</span><input id="openai-api-key" type="password" autocomplete="off" /></label>
       <label><span>모델</span><input id="openai-model" type="text" list="openai-model-list" placeholder="gpt-4o-mini" autocomplete="off" /></label>
+      <label><span>추론 강도</span><select id="openai-effort"></select></label>
+      <p id="openai-effort-error" class="hint" role="alert" hidden></p>
       <datalist id="openai-model-list"></datalist>
       <p id="openai-permission" class="hint"></p>
       <button id="openai-grant" type="button">주소 접근 허용</button>
@@ -82,6 +84,8 @@
     <fieldset id="codex-settings" data-provider="codex">
       <legend>ChatGPT Codex</legend>
       <label><span>모델</span><input id="codex-model" type="text" autocomplete="off" /></label>
+      <label><span>추론 강도</span><select id="codex-effort"></select></label>
+      <p id="codex-effort-error" class="hint" role="alert" hidden></p>
       <p id="codex-status" class="hint">로그인 안 됨</p>
       <p id="codex-pending" class="hint" hidden></p>
       <button id="codex-login" type="button">로그인</button>

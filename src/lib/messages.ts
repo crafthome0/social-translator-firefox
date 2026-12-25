@@ -1,5 +1,7 @@
 import { ext } from "./browser";
 import type { CodexLoginStart, CodexStatus } from "./translate/codex-auth";
+import type { ReasoningEffort } from "./translate/effort";
+import type { OpenAiModelInfo } from "./translate/openai-compatible";
 import type { ProviderId, TranslateResult } from "./translate/types";
 
 /** Typed message channel between content scripts / popup and the background. */
@@ -29,12 +31,27 @@ export interface OpenAiModelsRequest {
   kind: "openai-models";
 }
 
+export interface TranslationErrorRequest {
+  kind: "translation-error";
+}
+
+/** Last effort-bearing translation failure, shown in the popup until it succeeds or changes. */
+export interface TranslationErrorInfo {
+  provider: "openai-compatible" | "codex";
+  message: string;
+  model: string;
+  effort: ReasoningEffort;
+  /** Present for OpenAI-compatible requests so a changed base URL hides stale errors. */
+  baseUrl?: string;
+}
+
 export type BackgroundRequest =
   | TranslateBatchRequest
   | CodexStatusRequest
   | CodexLoginStartRequest
   | CodexLogoutRequest
-  | OpenAiModelsRequest;
+  | OpenAiModelsRequest
+  | TranslationErrorRequest;
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -63,8 +80,12 @@ export function codexLogout(): Promise<void> {
   return request<void>({ kind: "codex-logout" });
 }
 
-export function openAiModels(): Promise<string[]> {
-  return request<string[]>({ kind: "openai-models" });
+export function openAiModels(): Promise<OpenAiModelInfo[]> {
+  return request<OpenAiModelInfo[]>({ kind: "openai-models" });
+}
+
+export function translationError(): Promise<TranslationErrorInfo | null> {
+  return request<TranslationErrorInfo | null>({ kind: "translation-error" });
 }
 
 function isReply<T>(value: unknown): value is Reply<T> {

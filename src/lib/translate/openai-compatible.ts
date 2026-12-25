@@ -1,5 +1,12 @@
 import { hasOrigins } from "../permissions";
 import { chatCompletionsUrl, modelsUrl, originPattern } from "./endpoint";
+import {
+  isReasoningEffort,
+  REASONING_EFFORTS,
+  type EffortSetting,
+  type ReasoningEffort,
+} from "./effort";
+import { readErrorDetail } from "./http";
 import { parseTranslatedArray, translationSystemPrompt } from "./prompt";
 import { TranslationError, type TranslateResult } from "./types";
 
@@ -12,6 +19,13 @@ export interface OpenAiCompatibleConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  reasoningEffort?: EffortSetting;
+}
+
+export interface OpenAiModelInfo {
+  id: string;
+  /** Efforts the server says this model supports; absent when it sends no info. */
+  supportedEfforts?: ReasoningEffort[];
 }
 
 export async function translateBatch(
@@ -23,6 +37,10 @@ export async function translateBatch(
   if (texts.length === 0) return [];
   if (!config.model.trim()) {
     throw new TranslationError("model is not configured", "openai-compatible", "config");
+  }
+  const reasoningEffort = config.reasoningEffort ?? "";
+  if (reasoningEffort && !isReasoningEffort(reasoningEffort)) {
+    throw new TranslationError("invalid reasoning effort", "openai-compatible", "config");
   }
   const url = chatCompletionsUrl(config.baseUrl);
   const pattern = originPattern(config.baseUrl);
@@ -39,25 +57,27 @@ export async function translateBatch(
 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+  const payload: Record<string, unknown> = {
+    model: config.model,
+    messages: [
+      { role: "system", content: translationSystemPrompt(targetLanguage, sourceLanguage) },
+      { role: "user", content: JSON.stringify(texts) },
+    ],
+  };
+  if (reasoningEffort) payload.reasoning_effort = reasoningEffort;
 
   let response: Response;
   try {
     response = await fetch(url, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        model: config.model,
-        messages: [
-          { role: "system", content: translationSystemPrompt(targetLanguage, sourceLanguage) },
-          { role: "user", content: JSON.stringify(texts) },
-        ],
-      }),
+      body: JSON.stringify(payload),
     });
   } catch (error) {
     throw new TranslationError("network request failed", "openai-compatible", "network", { cause: error });
   }
 
-  if (!response.ok) throw statusError(response.status);
+  if (!response.ok) throw await statusError(response);
 
   const body: unknown = await response.json().catch(() => null);
   const content = readContent(body);
@@ -85,7 +105,7 @@ export async function translateBatch(
 }
 
 /** Lists the models the server advertises at GET {baseURL}/models. */
-export async function listModels(baseUrl: string, apiKey: string): Promise<string[]> {
+export async function listModels(baseUrl: string, apiKey: string): Promise<OpenAiModelInfo[]> {
   const url = modelsUrl(baseUrl);
   const pattern = originPattern(baseUrl);
   if (!pattern) {
@@ -109,7 +129,7 @@ export async function listModels(baseUrl: string, apiKey: string): Promise<strin
     throw new TranslationError("network request failed", "openai-compatible", "network", { cause: error });
   }
 
-  if (!response.ok) throw statusError(response.status);
+  if (!response.ok) throw await statusError(response);
 
   const body: unknown = await response.json().catch(() => null);
   const models = parseModels(body);
@@ -119,22 +139,40 @@ export async function listModels(baseUrl: string, apiKey: string): Promise<strin
   return models;
 }
 
-function parseModels(body: unknown): string[] | null {
-  if (typeof body !== "object" || body === null) return null;
-  const data = (body as { data?: unknown }).data;
-  if (!Array.isArray(data)) return null;
+function parseModels(body: unknown): OpenAiModelInfo[] | null {
+  if (!isRecord(body)) return null;
+  const rawList = Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : null;
+  if (!rawList) return null;
   const seen = new Set<string>();
-  const models: string[] = [];
-  for (const item of data) {
-    if (typeof item !== "object" || item === null) return null;
-    const id = (item as { id?: unknown }).id;
-    if (typeof id !== "string") return null;
-    const trimmed = id.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    models.push(trimmed);
+  const models: OpenAiModelInfo[] = [];
+  for (const item of rawList) {
+    if (!isRecord(item)) return null;
+    const rawId = typeof item.id === "string" ? item.id : typeof item.slug === "string" ? item.slug : null;
+    if (rawId === null) return null;
+    const id = rawId.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const info: OpenAiModelInfo = { id };
+    const supportedEfforts = parseSupportedEfforts(item);
+    if (supportedEfforts !== undefined) info.supportedEfforts = supportedEfforts;
+    models.push(info);
   }
   return models;
+}
+
+function parseSupportedEfforts(item: Record<string, unknown>): ReasoningEffort[] | undefined {
+  const fields = [item.supported_reasoning_levels, item.supported_reasoning_efforts].filter(
+    (field): field is unknown[] => Array.isArray(field),
+  );
+  if (fields.length === 0) return undefined;
+  const found = new Set<ReasoningEffort>();
+  for (const field of fields) {
+    for (const entry of field) {
+      const effort = typeof entry === "string" ? entry : isRecord(entry) ? entry.effort : undefined;
+      if (isReasoningEffort(effort)) found.add(effort);
+    }
+  }
+  return REASONING_EFFORTS.filter((effort) => found.has(effort));
 }
 
 function readContent(body: unknown): string | null {
@@ -149,15 +187,22 @@ function readContent(body: unknown): string | null {
   return typeof content === "string" ? content : null;
 }
 
-function statusError(status: number): TranslationError {
+async function statusError(response: Response): Promise<TranslationError> {
+  const status = response.status;
+  const detail = await readErrorDetail(response);
+  const suffix = detail ? `: ${detail}` : "";
   if (status === 401 || status === 403) {
-    return new TranslationError(`authentication failed (HTTP ${String(status)})`, "openai-compatible", "auth");
+    return new TranslationError(`authentication failed (HTTP ${String(status)})${suffix}`, "openai-compatible", "auth");
   }
   if (status === 429) {
-    return new TranslationError("rate limit exceeded (HTTP 429)", "openai-compatible", "rate-limit");
+    return new TranslationError(`rate limit exceeded (HTTP 429)${suffix}`, "openai-compatible", "rate-limit");
   }
   if (status >= 500) {
-    return new TranslationError(`server error (HTTP ${String(status)})`, "openai-compatible", "network");
+    return new TranslationError(`server error (HTTP ${String(status)})${suffix}`, "openai-compatible", "network");
   }
-  return new TranslationError(`request failed (HTTP ${String(status)})`, "openai-compatible", "unknown");
+  return new TranslationError(`request failed (HTTP ${String(status)})${suffix}`, "openai-compatible", "unknown");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }

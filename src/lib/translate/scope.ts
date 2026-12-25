@@ -1,31 +1,49 @@
+import type { EffortSetting } from "./effort";
 import type { ProviderId } from "./types";
 
 /**
- * Cache keys include the engine and model so switching engines or models never
- * serves text produced by a different one. Settings updates push the active
- * scope here; content scripts load settings before reading or writing the cache.
+ * Cache keys include the engine, model, and reasoning effort so switching any of
+ * them never serves text produced by a different configuration. Settings updates
+ * push the active scope here; content scripts load settings before cache access.
  */
 export interface CacheScopeState {
   preferredProvider: ProviderId;
   openaiBaseUrl: string;
   openaiModel: string;
   codexModel: string;
+  openaiReasoningEffort?: EffortSetting;
+  codexReasoningEffort?: EffortSetting;
 }
 
-let state: CacheScopeState = {
+let state: Required<CacheScopeState> = {
   preferredProvider: "google-free",
   openaiBaseUrl: "",
   openaiModel: "",
   codexModel: "",
+  openaiReasoningEffort: "",
+  codexReasoningEffort: "",
 };
 
 export function setCacheScope(next: CacheScopeState): void {
-  state = { ...next };
+  state = {
+    preferredProvider: next.preferredProvider,
+    openaiBaseUrl: next.openaiBaseUrl,
+    openaiModel: next.openaiModel,
+    codexModel: next.codexModel,
+    openaiReasoningEffort: next.openaiReasoningEffort ?? "",
+    codexReasoningEffort: next.codexReasoningEffort ?? "",
+  };
 }
 
 export function scopeProvider(provider: string): string {
-  if (provider === "openai-compatible") return `openai-compatible:${state.openaiBaseUrl}:${state.openaiModel}`;
-  if (provider === "codex") return `codex:${state.codexModel}`;
+  if (provider === "openai-compatible") {
+    const effort = state.openaiReasoningEffort ? `:${state.openaiReasoningEffort}` : "";
+    return `openai-compatible:${state.openaiBaseUrl}:${state.openaiModel}${effort}`;
+  }
+  if (provider === "codex") {
+    const effort = state.codexReasoningEffort ? `:${state.codexReasoningEffort}` : "";
+    return `codex:${state.codexModel}${effort}`;
+  }
   return provider;
 }
 

@@ -1,5 +1,6 @@
 import { ext } from "./browser";
 import { DEFAULT_PER_SITE, SITE_IDS, type SiteId } from "./sites";
+import { effortSettingOr, type EffortSetting } from "./translate/effort";
 import { setCacheScope } from "./translate/scope";
 import { isProviderId, type ProviderId } from "./translate/types";
 
@@ -51,8 +52,12 @@ export interface Settings {
   openaiBaseUrl: string;
   /** Model name for the OpenAI-compatible engine. */
   openaiModel: string;
+  /** Reasoning effort for the OpenAI-compatible engine; empty omits the field. */
+  openaiReasoningEffort: EffortSetting;
   /** Model name for the ChatGPT Codex engine. */
   codexModel: string;
+  /** Reasoning effort for the ChatGPT Codex engine; empty omits the field. */
+  codexReasoningEffort: EffortSetting;
   perSite: Record<SiteId, boolean>;
   kinds: ContentKinds;
   /** Show an original/translation toggle under translated text. */
@@ -83,8 +88,10 @@ export const DEFAULT_SETTINGS: Settings = {
   preferredProvider: "google-free",
   openaiBaseUrl: "",
   openaiModel: "",
+  openaiReasoningEffort: "",
   // First model in openai/codex's public models.json (priority 1); editable in the popup.
   codexModel: "gpt-6.3-astra",
+  codexReasoningEffort: "",
   perSite: DEFAULT_PER_SITE,
   // Names default off: a translated display name makes an account harder to
   // recognise and to search for, so opting in is the safer default.
@@ -161,7 +168,9 @@ function merge(value: unknown): Settings {
       : DEFAULT_SETTINGS.preferredProvider,
     openaiBaseUrl: stringOr(stored.openaiBaseUrl, DEFAULT_SETTINGS.openaiBaseUrl),
     openaiModel: stringOr(stored.openaiModel, DEFAULT_SETTINGS.openaiModel),
+    openaiReasoningEffort: effortSettingOr(stored.openaiReasoningEffort),
     codexModel: stringOr(stored.codexModel, DEFAULT_SETTINGS.codexModel),
+    codexReasoningEffort: effortSettingOr(stored.codexReasoningEffort),
     perSite: mergePerSite(stored.perSite),
     kinds: mergeKinds(stored.kinds),
     showToggle: boolOr(stored.showToggle, DEFAULT_SETTINGS.showToggle),
@@ -173,7 +182,9 @@ function merge(value: unknown): Settings {
     preferredProvider: next.preferredProvider,
     openaiBaseUrl: next.openaiBaseUrl,
     openaiModel: next.openaiModel,
+    openaiReasoningEffort: next.openaiReasoningEffort,
     codexModel: next.codexModel,
+    codexReasoningEffort: next.codexReasoningEffort,
   });
   return next;
 }

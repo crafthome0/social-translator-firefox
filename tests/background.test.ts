@@ -240,7 +240,10 @@ describe("background message handling", () => {
       jsonResponse({ object: "list", data: [{ id: "model-a" }, { id: "model-b" }] }),
     );
     const fromPopup = await send({ kind: "openai-models" }, popupSender);
-    expect(fromPopup).toEqual({ keptOpen: true, reply: { ok: true, value: ["model-a", "model-b"] } });
+    expect(fromPopup).toEqual({
+      keptOpen: true,
+      reply: { ok: true, value: [{ id: "model-a" }, { id: "model-b" }] },
+    });
     expect(calls[0]!.url).toBe("https://llm.example.com/v1/models");
     expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer sk-models");
 

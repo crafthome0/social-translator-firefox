@@ -163,7 +163,7 @@ describe("openai-compatible model list", () => {
       jsonResponse({ object: "list", data: [{ id: "model-a" }, { id: "model-b" }] }),
     );
     const models = await listModels("https://llm.example.com/v1/", "sk-key");
-    expect(models).toEqual(["model-a", "model-b"]);
+    expect(models).toEqual([{ id: "model-a" }, { id: "model-b" }]);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe("https://llm.example.com/v1/models");
     expect(calls[0]!.init.method).toBe("GET");
@@ -174,7 +174,7 @@ describe("openai-compatible model list", () => {
 
   test("strips a chat/completions suffix and omits Authorization without a key", async () => {
     const calls = installFetch(() => jsonResponse({ data: [{ id: "m" }] }));
-    expect(await listModels("http://localhost:11434/v1/chat/completions", "")).toEqual(["m"]);
+    expect(await listModels("http://localhost:11434/v1/chat/completions", "")).toEqual([{ id: "m" }]);
     expect(calls[0]!.url).toBe("http://localhost:11434/v1/models");
     const headers = calls[0]!.init.headers as Record<string, string>;
     expect(headers.Authorization).toBeUndefined();
@@ -210,8 +210,8 @@ describe("openai-compatible model list", () => {
     installFetch(() => jsonResponse({ data: ids.map((id) => ({ id })) }));
     const models = await listModels("https://llm.example.com/v1", "sk");
     expect(models).toHaveLength(1000);
-    expect(models[0]).toBe("model-0");
-    expect(models[999]).toBe("model-999");
+    expect(models[0]).toEqual({ id: "model-0" });
+    expect(models[999]).toEqual({ id: "model-999" });
   });
 
   test("requires the origin permission like translation and does not fetch without it", async () => {

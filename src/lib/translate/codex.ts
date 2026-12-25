@@ -5,6 +5,8 @@ import {
   refreshAfterUnauthorized,
   type CodexTokens,
 } from "./codex-auth";
+import { isReasoningEffort, type EffortSetting } from "./effort";
+import { readErrorDetail } from "./http";
 import { parseTranslatedArray, translationSystemPrompt } from "./prompt";
 import { TranslationError, type TranslateResult } from "./types";
 
@@ -20,9 +22,14 @@ export async function translateBatch(
   targetLanguage: string,
   model: string,
   sourceLanguage?: string,
+  reasoningEffort?: EffortSetting,
 ): Promise<TranslateResult[]> {
   if (texts.length === 0) return [];
   if (!model.trim()) throw new TranslationError("Codex model is not configured", "codex", "config");
+  const effort = reasoningEffort ?? "";
+  if (effort && !isReasoningEffort(effort)) {
+    throw new TranslationError("invalid reasoning effort", "codex", "config");
+  }
   if (!(await hasCodexPermission())) {
     throw new TranslationError("Codex host permission not granted", "codex", "permission");
   }
@@ -31,14 +38,14 @@ export async function translateBatch(
   if (!tokens.accountId) {
     throw new TranslationError("Codex login is missing an account id", "codex", "auth");
   }
-  const body = buildRequestBody(model, texts, targetLanguage, sourceLanguage);
+  const body = buildRequestBody(model, texts, targetLanguage, sourceLanguage, effort);
 
   let response = await postResponses(tokens, body);
   if (response.status === 401) {
     tokens = await refreshAfterUnauthorized(tokens.accessToken);
     response = await postResponses(tokens, body);
   }
-  if (!response.ok) throw statusError(response.status);
+  if (!response.ok) throw await statusError(response);
 
   const content = await readResponseText(response);
   let items: ReturnType<typeof parseTranslatedArray>;
@@ -65,8 +72,9 @@ function buildRequestBody(
   texts: readonly string[],
   targetLanguage: string,
   sourceLanguage?: string,
+  reasoningEffort: EffortSetting = "",
 ): string {
-  return JSON.stringify({
+  const body: Record<string, unknown> = {
     model,
     stream: true,
     store: false,
@@ -82,7 +90,9 @@ function buildRequestBody(
         content: [{ type: "input_text", text: JSON.stringify(texts) }],
       },
     ],
-  });
+  };
+  if (reasoningEffort) body.reasoning = { effort: reasoningEffort };
+  return JSON.stringify(body);
 }
 
 async function postResponses(tokens: CodexTokens, body: string): Promise<Response> {
@@ -173,17 +183,20 @@ function extractErrorCode(event: Record<string, unknown>): string {
   return /^[\w.-]{1,60}$/.test(code) ? code : "unknown";
 }
 
-function statusError(status: number): TranslationError {
+async function statusError(response: Response): Promise<TranslationError> {
+  const status = response.status;
+  const detail = await readErrorDetail(response);
+  const suffix = detail ? `: ${detail}` : "";
   if (status === 401 || status === 403) {
-    return new TranslationError(`Codex authentication failed (HTTP ${String(status)})`, "codex", "auth");
+    return new TranslationError(`Codex authentication failed (HTTP ${String(status)})${suffix}`, "codex", "auth");
   }
   if (status === 429) {
-    return new TranslationError("Codex rate limit exceeded (HTTP 429)", "codex", "rate-limit");
+    return new TranslationError(`Codex rate limit exceeded (HTTP 429)${suffix}`, "codex", "rate-limit");
   }
   if (status >= 500) {
-    return new TranslationError(`Codex service error (HTTP ${String(status)})`, "codex", "network");
+    return new TranslationError(`Codex service error (HTTP ${String(status)})${suffix}`, "codex", "network");
   }
-  return new TranslationError(`Codex request failed (HTTP ${String(status)})`, "codex", "unknown");
+  return new TranslationError(`Codex request failed (HTTP ${String(status)})${suffix}`, "codex", "unknown");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

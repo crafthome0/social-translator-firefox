@@ -24,6 +24,9 @@ const FAKE_API = `<script>
         if (message.kind === "openai-models") {
           return JSON.parse(localStorage.getItem("modelsReply") ?? '{"ok":false,"error":"not mocked"}');
         }
+        if (message.kind === "translation-error") {
+          return JSON.parse(localStorage.getItem("translationErrorReply") ?? '{"ok":true,"value":null}');
+        }
         if (message.kind === "codex-status") return { ok: true, value: { loggedIn: false } };
         return { ok: false, error: "not mocked" };
       },
@@ -108,7 +111,7 @@ test("offers server models in the model input datalist and falls back to free ty
         openaiModel: "custom-model",
       },
     }));
-    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: ["gpt-a", "gpt-b"] }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-a" }, { id: "gpt-b" }] }));
   })()`);
   await open();
   await run(`(async () => {
@@ -130,5 +133,182 @@ test("offers server models in the model input datalist and falls back to free ty
     input.dispatchEvent(new Event("input", { bubbles: true }));
     return input.disabled === false && input.value === "typed-model";
   })()`)).toBe(true);
+  await run(`localStorage.clear()`);
+});
+
+test("effort selects default to 기본값, save choices, and follow model support info", async () => {
+  await run(`localStorage.clear()`);
+  await open();
+  const efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+  for (const id of ["openai-effort", "codex-effort"]) {
+    expect(
+      await run<string[]>(`[...document.querySelectorAll("#${id} option")].map((option) => option.value)`),
+    ).toEqual(["", ...efforts]);
+    expect(await run<string>(`document.querySelector("#${id} option").textContent`)).toBe("기본값");
+    expect(
+      await run<boolean>(`(() => {
+        const select = document.getElementById("${id}");
+        const model = document.getElementById("${id.replace("-effort", "-model")}");
+        return Boolean(select.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_PRECEDING);
+      })()`),
+    ).toBe(true);
+  }
+
+  await run(`(() => {
+    const openai = document.getElementById("openai-effort");
+    openai.value = "high";
+    openai.dispatchEvent(new Event("change", { bubbles: true }));
+    const codex = document.getElementById("codex-effort");
+    codex.value = "low";
+    codex.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await run(`(async () => {
+    while (true) {
+      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+      if (stored?.openaiReasoningEffort === "high" && stored?.codexReasoningEffort === "low") break;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: "https://llm.example.com/v1",
+        openaiModel: "gpt-a",
+        openaiReasoningEffort: "high",
+        codexModel: "gpt-6.3-astra",
+        codexReasoningEffort: "low",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({
+      ok: true,
+      value: [
+        { id: "gpt-a", supportedEfforts: ["low", "high"] },
+        { id: "gpt-b", supportedEfforts: [] },
+      ],
+    }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.querySelectorAll("#openai-effort option").length !== 3) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#openai-effort option")].map((option) => option.value)`),
+  ).toEqual(["", "low", "high"]);
+  expect(await run<string>(`document.getElementById("openai-effort").value`)).toBe("high");
+  expect(await run<boolean>(`document.getElementById("openai-effort-error").hidden`)).toBe(true);
+
+  await run(`(() => {
+    const input = document.getElementById("openai-model");
+    input.value = "gpt-b";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#openai-effort option")].map((option) => option.value)`),
+  ).toEqual(["", "high"]);
+  expect(await run<string>(`document.getElementById("openai-effort").value`)).toBe("high");
+  expect(await run<boolean>(`document.getElementById("openai-effort-error").checkVisibility()`)).toBe(true);
+  expect(await run<string>(`document.getElementById("openai-effort-error").textContent`)).toBe(
+    "지원하지 않는 추론 강도: high",
+  );
+
+  await run(`(() => {
+    const select = document.getElementById("openai-effort");
+    select.value = "";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#openai-effort option")].map((option) => option.value)`),
+  ).toEqual([""]);
+  expect(await run<boolean>(`document.getElementById("openai-effort-error").hidden`)).toBe(true);
+
+  await run(`(() => {
+    const input = document.getElementById("openai-model");
+    input.value = "gpt-c";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#openai-effort option")].map((option) => option.value)`),
+  ).toEqual(["", ...efforts]);
+  await run(`localStorage.clear()`);
+});
+
+test("shows a server effort rejection in the popup and hides it when the selection changes", async () => {
+  await run(`(() => {
+    localStorage.clear();
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: "https://llm.example.com/v1",
+        openaiModel: "gpt-a",
+        openaiReasoningEffort: "max",
+        codexModel: "gpt-6.3-astra",
+        codexReasoningEffort: "low",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-a" }] }));
+    localStorage.setItem("translationErrorReply", JSON.stringify({
+      ok: true,
+      value: {
+        provider: "openai-compatible",
+        message: "request failed (HTTP 400): Unsupported value: 'reasoning_effort'",
+        model: "gpt-a",
+        effort: "max",
+        baseUrl: "https://llm.example.com/v1",
+      },
+    }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.getElementById("openai-effort-error").hidden) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(await run<string>(`document.getElementById("openai-effort-error").textContent`)).toContain("HTTP 400");
+  expect(await run<boolean>(`document.getElementById("openai-effort-error").checkVisibility()`)).toBe(true);
+
+  await run(`(() => {
+    const select = document.getElementById("openai-effort");
+    select.value = "low";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  expect(await run<boolean>(`document.getElementById("openai-effort-error").hidden`)).toBe(true);
+
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "codex",
+        codexModel: "gpt-6.3-astra",
+        codexReasoningEffort: "high",
+      },
+    }));
+    localStorage.setItem("translationErrorReply", JSON.stringify({
+      ok: true,
+      value: {
+        provider: "codex",
+        message: "Codex request failed (HTTP 400): Unsupported reasoning effort: high",
+        model: "gpt-6.3-astra",
+        effort: "high",
+      },
+    }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.getElementById("codex-effort-error").hidden) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(await run<string>(`document.getElementById("codex-effort-error").textContent`)).toContain("HTTP 400");
+  expect(await run<boolean>(`document.getElementById("codex-effort-error").checkVisibility()`)).toBe(true);
+
+  await run(`(() => {
+    const select = document.getElementById("codex-effort");
+    select.value = "low";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  expect(await run<boolean>(`document.getElementById("codex-effort-error").hidden`)).toBe(true);
   await run(`localStorage.clear()`);
 });

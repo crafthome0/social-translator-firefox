@@ -1,11 +1,25 @@
 import { ext } from "../lib/browser";
 import { clearCache, pruneCache, readCacheStats } from "../lib/cache";
-import { codexLoginStart, codexLogout, codexStatus, openAiModels } from "../lib/messages";
+import {
+  codexLoginStart,
+  codexLogout,
+  codexStatus,
+  openAiModels,
+  translationError,
+  type TranslationErrorInfo,
+} from "../lib/messages";
 import { loadSecrets, saveSecrets } from "../lib/secrets";
 import { isTranslateMode, loadSettings, saveSettings, type Settings } from "../lib/settings";
 import { SITES, type SiteId } from "../lib/sites";
 import { CODEX_ORIGINS, type CodexStatus } from "../lib/translate/codex-auth";
 import { originOf, originPattern } from "../lib/translate/endpoint";
+import {
+  isReasoningEffort,
+  REASONING_EFFORTS,
+  type EffortSetting,
+  type ReasoningEffort,
+} from "../lib/translate/effort";
+import type { OpenAiModelInfo } from "../lib/translate/openai-compatible";
 import type { ProviderId } from "../lib/translate/types";
 
 /** Languages offered by the translation settings popup. */
@@ -72,10 +86,14 @@ const googleApiKey = el<HTMLInputElement>("google-api-key");
 const openaiBaseUrl = el<HTMLInputElement>("openai-base-url");
 const openaiApiKey = el<HTMLInputElement>("openai-api-key");
 const openaiModel = el<HTMLInputElement>("openai-model");
+const openaiEffort = el<HTMLSelectElement>("openai-effort");
+const openaiEffortError = el<HTMLParagraphElement>("openai-effort-error");
 const openaiModelList = el<HTMLDataListElement>("openai-model-list");
 const openaiPermission = el<HTMLParagraphElement>("openai-permission");
 const openaiGrant = el<HTMLButtonElement>("openai-grant");
 const codexModel = el<HTMLInputElement>("codex-model");
+const codexEffort = el<HTMLSelectElement>("codex-effort");
+const codexEffortError = el<HTMLParagraphElement>("codex-effort-error");
 const codexStatusText = el<HTMLParagraphElement>("codex-status");
 const codexLogin = el<HTMLButtonElement>("codex-login");
 const codexLogoutButton = el<HTMLButtonElement>("codex-logout");
@@ -119,6 +137,8 @@ openaiApiKey.value =
     : "";
 openaiModel.value = settings.openaiModel;
 codexModel.value = settings.codexModel;
+fillEffortSelect(openaiEffort, REASONING_EFFORTS, settings.openaiReasoningEffort);
+fillEffortSelect(codexEffort, REASONING_EFFORTS, settings.codexReasoningEffort);
 kindPosts.checked = settings.kinds.posts;
 kindBios.checked = settings.kinds.bios;
 kindNames.checked = settings.kinds.names;
@@ -130,12 +150,15 @@ overrideNative.checked = settings.overrideNative;
 sourceAuto.checked = settings.sourceLanguages.length === 0;
 let codexVerifyUrl = "";
 let modelsRequest = 0;
+let openaiModels: OpenAiModelInfo[] = [];
+let lastError: TranslationErrorInfo | null = null;
 
 buildSourceRows();
 buildSiteRows();
 await restoreSections();
 syncSourceUi();
 syncProviderUi();
+void refreshTranslationError();
 
 /**
  * One row per language: a checkbox choosing whether to translate it, and a select
@@ -292,8 +315,24 @@ debouncedInput(openaiBaseUrl, () => {
     await refreshOpenAiModels();
   })();
 });
+openaiBaseUrl.addEventListener("input", renderTranslationErrors);
+openaiModel.addEventListener("input", () => {
+  syncOpenAiEffortOptions();
+});
 debouncedInput(openaiModel, () => void persist({ openaiModel: openaiModel.value.trim() }));
+codexModel.addEventListener("input", renderTranslationErrors);
 debouncedInput(codexModel, () => void persist({ codexModel: codexModel.value.trim() }));
+
+openaiEffort.addEventListener("change", () => {
+  const value: EffortSetting = isReasoningEffort(openaiEffort.value) ? openaiEffort.value : "";
+  void persist({ openaiReasoningEffort: value });
+  syncOpenAiEffortOptions();
+});
+codexEffort.addEventListener("change", () => {
+  const value: EffortSetting = isReasoningEffort(codexEffort.value) ? codexEffort.value : "";
+  void persist({ codexReasoningEffort: value });
+  renderTranslationErrors();
+});
 
 openaiGrant.addEventListener("click", () => {
   const pattern = originPattern(openaiBaseUrl.value);
@@ -404,6 +443,7 @@ async function refreshCodexStatus(): Promise<void> {
 
 setInterval(() => {
   if (!el<HTMLFieldSetElement>("codex-settings").hidden) void refreshCodexStatus();
+  void refreshTranslationError();
 }, 1500);
 
 const persistKinds = (): void => {
@@ -436,29 +476,119 @@ function syncProviderUi(): void {
     void refreshOpenAiModels();
   }
   if (provider.value === "codex") void refreshCodexStatus();
+  renderTranslationErrors();
+}
+
+function fillEffortSelect(
+  select: HTMLSelectElement,
+  efforts: readonly ReasoningEffort[],
+  current: EffortSetting,
+): void {
+  const values = [...efforts];
+  if (current && isReasoningEffort(current) && !values.includes(current)) values.push(current);
+  select.replaceChildren();
+  const defaultOption = document.createElement("option");
+  defaultOption.value = "";
+  defaultOption.textContent = "기본값";
+  select.append(defaultOption);
+  for (const effort of values) {
+    const option = document.createElement("option");
+    option.value = effort;
+    option.textContent = effort;
+    select.append(option);
+  }
+  select.value = current && isReasoningEffort(current) ? current : "";
+}
+
+function openAiSupportedEfforts(): ReasoningEffort[] | undefined {
+  return openaiModels.find((model) => model.id === openaiModel.value.trim())?.supportedEfforts;
+}
+
+function syncOpenAiEffortOptions(): void {
+  const current: EffortSetting = isReasoningEffort(openaiEffort.value) ? openaiEffort.value : "";
+  fillEffortSelect(openaiEffort, openAiSupportedEfforts() ?? REASONING_EFFORTS, current);
+  renderTranslationErrors();
+}
+
+function showEffortError(node: HTMLParagraphElement, message: string): void {
+  node.textContent = message;
+  node.hidden = false;
+}
+
+function clearEffortError(node: HTMLParagraphElement): void {
+  node.textContent = "";
+  node.hidden = true;
+}
+
+function renderTranslationErrors(): void {
+  const openaiEffortValue: EffortSetting = isReasoningEffort(openaiEffort.value) ? openaiEffort.value : "";
+  const openaiModelValue = openaiModel.value.trim();
+  const supported = openAiSupportedEfforts();
+  if (openaiEffortValue && supported && !supported.includes(openaiEffortValue)) {
+    showEffortError(openaiEffortError, `지원하지 않는 추론 강도: ${openaiEffortValue}`);
+  } else if (
+    lastError &&
+    lastError.provider === "openai-compatible" &&
+    lastError.model === openaiModelValue &&
+    lastError.effort === openaiEffortValue &&
+    lastError.baseUrl === openaiBaseUrl.value.trim()
+  ) {
+    showEffortError(openaiEffortError, lastError.message);
+  } else {
+    clearEffortError(openaiEffortError);
+  }
+
+  const codexEffortValue: EffortSetting = isReasoningEffort(codexEffort.value) ? codexEffort.value : "";
+  if (
+    lastError &&
+    lastError.provider === "codex" &&
+    lastError.model === codexModel.value.trim() &&
+    lastError.effort === codexEffortValue
+  ) {
+    showEffortError(codexEffortError, lastError.message);
+  } else {
+    clearEffortError(codexEffortError);
+  }
+}
+
+async function refreshTranslationError(): Promise<void> {
+  try {
+    lastError = await translationError();
+  } catch {
+    return;
+  }
+  renderTranslationErrors();
 }
 
 async function refreshOpenAiModels(): Promise<void> {
   const requestId = ++modelsRequest;
   if (!originOf(openaiBaseUrl.value)) {
+    openaiModels = [];
     openaiModelList.replaceChildren();
+    syncOpenAiEffortOptions();
     return;
   }
-  let models: string[];
+  let models: OpenAiModelInfo[];
   try {
     models = await openAiModels();
   } catch {
-    if (requestId === modelsRequest) openaiModelList.replaceChildren();
+    if (requestId === modelsRequest) {
+      openaiModels = [];
+      openaiModelList.replaceChildren();
+      syncOpenAiEffortOptions();
+    }
     return;
   }
   if (requestId !== modelsRequest) return;
+  openaiModels = models;
   openaiModelList.replaceChildren(
     ...models.map((model) => {
       const option = document.createElement("option");
-      option.value = model;
+      option.value = model.id;
       return option;
     }),
   );
+  syncOpenAiEffortOptions();
 }
 
 /** Open tabs drop their in-memory copy through the storage.onChanged contract. */
