@@ -44,6 +44,17 @@ const REQUIRED_MATCHES = [
   "https://notion.so/*",
   "https://app.notion.com/*",
   "https://*.notion.site/*",
+  "https://www.nicovideo.jp/*",
+  "https://nicovideo.jp/*",
+  "https://live.nicovideo.jp/*",
+  "https://www.yahoo.co.jp/*",
+  "https://yahoo.co.jp/*",
+  "https://news.yahoo.co.jp/*",
+  "https://chiebukuro.yahoo.co.jp/*",
+  "https://mail.yahoo.co.jp/*",
+  "https://www.zhihu.com/*",
+  "https://zhihu.com/*",
+  "https://zhuanlan.zhihu.com/*",
 ];
 
 for (const [name, manifest] of [["firefox", firefox], ["chrome", chrome]]) {
@@ -95,7 +106,7 @@ for (const dir of ["dist/firefox", "dist/chrome"]) {
 // Site logos ship inside the package and are never loaded from the network.
 for (const dir of ["dist/firefox", "dist/chrome"]) {
   const logos = new Set((await readFile(`${dir}/popup.js`, "utf8")).match(/logos\/[a-z]+\.(?:svg|png|ico)/g));
-  assert.equal(logos.size, 17, `${dir}: one logo per site`);
+  assert.equal(logos.size, 20, `${dir}: one logo per site`);
   for (const logo of logos) assert.ok((await readFile(`${dir}/${logo}`)).length > 0, `${dir}: ${logo}`);
   assert.doesNotMatch(await readFile(`${dir}/popup.html`, "utf8"), /(?:src|href)="(?:https?:)?\/\//, `${dir}: remote asset`);
 }

@@ -62,10 +62,11 @@ beforeEach(async () => {
 });
 
 describe("sites", () => {
-  test("defines all 17 ids with unique matches", () => {
+  test("defines all 20 ids with unique matches", () => {
     expect(SITE_IDS).toEqual([
       "discord", "x", "douyin", "xiaohongshu", "bilibili", "kook", "qqnews", "toutiao",
       "weibo", "tieba", "telegraph", "telegram", "weixin", "mailru", "vk", "tencentdocs", "notion",
+      "niconico", "yahoojapan", "zhihu",
     ]);
     expect(SITE_MATCHES.length).toBe(new Set(SITE_MATCHES).size);
     expect(SITE_MATCHES.some((pattern) => pattern.includes("<all_urls>"))).toBe(false);
@@ -87,6 +88,17 @@ describe("sites", () => {
       "https://m.weibo.cn/*",
       "https://tieba.baidu.com/*",
       "https://telegra.ph/*",
+      "https://www.nicovideo.jp/*",
+      "https://nicovideo.jp/*",
+      "https://live.nicovideo.jp/*",
+      "https://www.yahoo.co.jp/*",
+      "https://yahoo.co.jp/*",
+      "https://news.yahoo.co.jp/*",
+      "https://chiebukuro.yahoo.co.jp/*",
+      "https://mail.yahoo.co.jp/*",
+      "https://www.zhihu.com/*",
+      "https://zhihu.com/*",
+      "https://zhuanlan.zhihu.com/*",
     ]) {
       expect(SITE_MATCHES).toContain(pattern);
     }
@@ -128,8 +140,34 @@ describe("sites", () => {
     }
   });
 
-  test("all 17 sites default on", () => {
+  test("all 20 sites default on", () => {
     for (const site of SITES) expect(site.defaultEnabled).toBe(true);
+  });
+
+  test("shows Niconico, Yahoo Japan, and Zhihu with their hosts", () => {
+    const niconico = SITES.find((site) => site.id === "niconico");
+    expect(niconico?.label).toBe("Niconico");
+    expect(niconico?.matches).toEqual([
+      "https://www.nicovideo.jp/*",
+      "https://nicovideo.jp/*",
+      "https://live.nicovideo.jp/*",
+    ]);
+    const yahoojapan = SITES.find((site) => site.id === "yahoojapan");
+    expect(yahoojapan?.label).toBe("Yahoo Japan");
+    expect(yahoojapan?.matches).toEqual([
+      "https://www.yahoo.co.jp/*",
+      "https://yahoo.co.jp/*",
+      "https://news.yahoo.co.jp/*",
+      "https://chiebukuro.yahoo.co.jp/*",
+      "https://mail.yahoo.co.jp/*",
+    ]);
+    const zhihu = SITES.find((site) => site.id === "zhihu");
+    expect(zhihu?.label).toBe("Zhihu");
+    expect(zhihu?.matches).toEqual([
+      "https://www.zhihu.com/*",
+      "https://zhihu.com/*",
+      "https://zhuanlan.zhihu.com/*",
+    ]);
   });
 
   test("shows Weibo, Baidu Tieba, Telegraph, and Weixin / QQ Web with their hosts", () => {
