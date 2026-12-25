@@ -235,9 +235,16 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   }),
   defineSite({
     id: "weixin",
-    hosts: ["wx.qq.com", "wx2.qq.com", "wx8.qq.com", "web.wechat.com", "web.weixin.qq.com"],
+    hosts: ["wx.qq.com", "wx2.qq.com", "wx8.qq.com", "web.wechat.com", "web.weixin.qq.com", "mp.weixin.qq.com"],
     // Source: the Angular templates and script that wx.qq.com serves before login.
-    rules: [{ kind: "post", selector: ".js_message_plain, .bubble_cont .app .title, .bubble_cont .app .desc" }],
+    rules: [
+      { kind: "post", selector: ".js_message_plain, .bubble_cont .app .title, .bubble_cont .app .desc" },
+      // Seen: a public article on mp.weixin.qq.com.
+      { kind: "post", selector: "#activity-name" },
+      { kind: "post", selector: "#js_content", paragraphs: true },
+      { kind: "name", selector: "#js_name, .wx_follow_nickname_con .nickNameSpan" },
+    ],
+    post: "#img-content",
   }),
   defineSite({
     id: "tencentdocs",

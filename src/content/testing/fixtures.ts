@@ -294,6 +294,19 @@ export const FIXTURES: Fixture[] = [
     sent: ["明天几点见面？"],
   },
   {
+    id: "weixin",
+    url: "https://mp.weixin.qq.com/s/AbCdEfGh",
+    evidence: "seen",
+    html: `<div id="img-content" class="rich_media_wrp"><h1 class="rich_media_title" id="activity-name"> <span class="js_title_inner">示例公告的标题</span></h1>
+      <div id="meta_content" class="rich_media_meta_list"><span class="rich_media_meta rich_media_meta_nickname" id="profileBt"><a class="wx_tap_link" id="js_name"> 示例公众号 </a></span><em id="publish_time" class="rich_media_meta rich_media_meta_text">2026年1月2日 03:04</em></div>
+      <div class="rich_media_content js_underline_content" id="js_content" style=""><p><span leaf="">这是编写的第一段正文。</span></p><p><span leaf=""><br></span></p><p style="text-align: right;"><span leaf="">示例机构落款</span></p>
+        <section><section><span leaf="">嵌套的一段，<strong>加粗的部分</strong></span></section><section><img class="rich_pages" data-src="x" alt=""></section></section>
+        <ul><li><section><span leaf="">列表里的内容</span></section></li></ul><section>没有段落的文字<p><span leaf="">旁边的一段</span></p></section>
+        <section class="mp_profile_iframe_wrp"><mp-common-profile class="js_uneditable" data-nickname="示例公众号"></mp-common-profile></section></div></div>
+      <div class="interaction_bar"><button class="sns_opr_btn"><span class="sns_opr_gap">分享这篇</span></button></div>`,
+    sent: ["示例公告的标题", "这是编写的第一段正文。", "示例机构落款", "嵌套的一段，", "加粗的部分", "列表里的内容", "没有段落的文字", "旁边的一段"],
+  },
+  {
     id: "tencentdocs",
     url: "https://docs.qq.com/aio/p/1",
     evidence: "seen",

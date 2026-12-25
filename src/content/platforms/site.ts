@@ -4,6 +4,8 @@ import type { PlatformAdapter, Target, TargetKind } from "./types";
 export interface SiteRule {
   kind: TargetKind;
   selector: string;
+  /** The match is a whole article of free-form markup: takes each paragraph in it instead. */
+  paragraphs?: boolean;
 }
 
 /** A site described by data: where it lives, which elements hold prose, how to show it. */
@@ -39,9 +41,10 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     findTargets(root) {
       const targets: Target[] = [];
       const scopes: ParentNode[] = [root, ...innerRoots(document, spec.shadowHosts)];
-      for (const { kind, selector } of spec.rules) {
+      for (const { kind, selector, paragraphs } of spec.rules) {
         for (const scope of scopes) {
-          for (const el of scope.querySelectorAll<HTMLElement>(selector)) {
+          const matches = [...scope.querySelectorAll<HTMLElement>(selector)];
+          for (const el of paragraphs ? matches.flatMap(paragraphsIn) : matches) {
             if (spec.ignore && el.closest(spec.ignore)) continue;
             const post = spec.post ? el.closest<HTMLElement>(spec.post) : null;
             targets.push({
@@ -60,6 +63,20 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
       return targets;
     },
   };
+}
+
+const INLINE = "a, abbr, b, bdi, bdo, code, em, font, i, label, mark, s, small, span, strong, sub, sup, u";
+
+/** The nearest block around each run of text, whichever elements an author's editor used for it. */
+function paragraphsIn(article: HTMLElement): HTMLElement[] {
+  const found = new Set<HTMLElement>();
+  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.nodeValue?.trim()) continue;
+    const block = node.parentElement?.closest<HTMLElement>(`:not(${INLINE})`);
+    if (block && article.contains(block)) found.add(block);
+  }
+  return [...found];
 }
 
 /** Open shadow roots of the named hosts, and documents of same-origin frames, at any depth. */

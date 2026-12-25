@@ -816,6 +816,39 @@ describe("Telegram's messages are translated in their own place", () => {
   }
 });
 
+describe("a Weixin article", () => {
+  const { url, html } = FIXTURES.find(({ url }) => url.startsWith("https://mp.weixin.qq.com/"))!;
+
+  test("is translated although its text is hidden until the page's script shows it", async () => {
+    page = await openPage(url, html.replace('id="js_content" style=""', 'id="js_content" style="visibility: hidden; opacity: 0;"'));
+    await page.run(`document.getElementById("js_content").style.cssText = ""`);
+    await wait(900);
+    expect(await text("#js_content p")).toBe("번역:这是编写的第一段正文。");
+    expect((await page.sent()).filter((words) => words === "这是编写的第一段正文。")).toHaveLength(1);
+    await change({ enabled: false });
+    expect(await text("#js_content p")).toBe("这是编写的第一段正文。");
+  });
+
+  test("is translated when the script only fills it in later", async () => {
+    page = await openPage(url, `<div id="js_content" style="display:none"></div>`);
+    await page.run(`(() => { const el = document.getElementById("js_content"); el.innerHTML = "<section><p>后来才出现的正文</p></section>"; setTimeout(() => { el.style.display = ""; }, 300); })()`);
+    await wait(1300);
+    expect(await text("#js_content")).toBe("번역:后来才出现的正文");
+  });
+
+  test("marks each paragraph, not the whole article", async () => {
+    page = await openPage(url, html);
+    expect(await page.run<number>(`document.querySelectorAll("#js_content [data-social-translator-replaced]").length`)).toBeGreaterThanOrEqual(4);
+  });
+
+  test("has its account name translated with the names setting", async () => {
+    page = await openPage(url, html);
+    expect(await text("#js_name")).toBe(" 示例公众号 ");
+    await change({ kinds: { names: true } });
+    expect(await text("#js_name")).toBe(" 번역:示例公众号 ");
+  });
+});
+
 test("the panel comes back when a kind of text is turned on again", async () => {
   page = await openPage("https://app.notion.com/p/1", `<div data-content-editable-leaf="true">第一段文字</div>`);
   expect(await page.panel()).toEqual(["번역:第一段文字"]);
