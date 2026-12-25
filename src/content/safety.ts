@@ -64,8 +64,14 @@ export function isEditable(node: Node): boolean {
   return node.ownerDocument?.designMode === "on" || isFormField(node) || closestAcrossShadow(node, EDITOR_SELECTOR);
 }
 
+/** Whether an editor sits between this text and the document block it is read from. */
+export function isInNestedEditor(node: Node, body: HTMLElement): boolean {
+  const editor = node.parentElement?.closest(EDITOR_SELECTOR);
+  return !!editor && editor !== body && body.contains(editor);
+}
+
 /** Whether the caret is in this editable block, i.e. its text is still being typed. */
 export function isBeingEdited(body: HTMLElement): boolean {
   const caret = body.ownerDocument.getSelection()?.anchorNode;
-  return !!caret && body.contains(caret) && isEditable(body);
+  return !!caret && body.contains(caret) && body.isContentEditable;
 }

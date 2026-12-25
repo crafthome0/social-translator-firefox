@@ -197,7 +197,8 @@ function attach(): void {
 
 // Runs before the user can type, so our text never reaches what they save.
 const editingObserver = new MutationObserver(() => {
-  for (const ref of live.keys()) {
+  // The overlay has put nothing into the page that would have to come out.
+  for (const ref of adapter.display === "overlay" ? [] : live.keys()) {
     const replacement = ref.deref();
     if (replacement && isEditable(replacement.body)) replacement.revert();
   }

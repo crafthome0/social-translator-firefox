@@ -90,6 +90,46 @@ export const FIXTURES: Fixture[] = [
     sent: ["珍贵画面！", "他是中国航天事业奠基人。", "致敬伟大的科学家钱老！", "中东大变局的机会真来了？"],
   },
   {
+    id: "weibo",
+    url: "https://weibo.com/7916268037/RxAWveIxa",
+    evidence: "seen",
+    html: `<header><a usercard="7916" class="_cut_ygi5b_97 _name_ygi5b_120"><span title="LGC传奇杯">LGC传奇杯</span></a></header>
+      <div class="wbpro-feed-content"><div class="_text_gy36w_2 _ogText_gy36w_69 wbpro-feed-ogText"><div class="_wbtext_gy36w_45">各位观众、参赛战队：<br><br>虎牙主办方获悉 ...<span class="expand">展开</span></div>
+        <div><div class="_transGap_gy36w_93"><a class="_text_13b2e_5"><span>Translate content</span></a></div></div></div></div>
+      <div class="wbpro-form"><textarea id="comment-textarea-1"></textarea></div>
+      <div class="item1"><div class="item1in"><div class="con1"><div class="text"><a href="/u/32" usercard="32">胆大心细冷静</a><span class="_colon_1dfdo_35">:</span><span>真是命大，昏迷一天还能醒</span></div>
+        <div class="info"><div>26-12-25 19:14 <span>内蒙古</span></div></div></div></div></div>
+      <div class="item2"><div class="con2"><div class="text"><a href="/u/79" usercard="79">小狗培训班</a><span class="_colon_1dfdo_35">:</span><span><a href="/n/x">@毛茸茸的小五</a> 真就是了…</span></div></div></div>`,
+    sent: ["各位观众、参赛战队：", "虎牙主办方获悉 ...", "真是命大，昏迷一天还能醒", "真就是了…"],
+  },
+  {
+    id: "weibo",
+    url: "https://m.weibo.cn/status/5380149293881988",
+    evidence: "seen",
+    html: `<div class="m-text-box"><a><h3 class="m-text-cut">人民日报社</h3></a><h4 class="m-text-cut"><span class="time">2小时前</span></h4></div>
+      <article class="weibo-main"><div class="weibo-og"><div class="weibo-text">近日，警方通报少数网民<a href="https://m.weibo.cn/search?q=1" data-hide=""><span class="surl-text">#你好明天#</span></a>已受到处罚 ...<a href="/status/5380149293881988">全文</a></div></div></article>
+      <div class="comment-content"><div class="m-text-box"><div class="m-box-center-a"><h4 class="m-text-cut">评论的人</h4></div><h3>支持用力打假！<span class="url-icon"><img alt="[拳頭]"></span></h3></div></div>`,
+    sent: ["近日，警方通报少数网民", "你好明天", "已受到处罚 ...", "支持用力打假！"],
+  },
+  {
+    id: "tieba",
+    url: "https://tieba.baidu.com/hottopic/browse/hottopic?topic_id=28374794",
+    evidence: "seen",
+    html: `<div class="topic-title-wrapper"><h2 class="topic-title">发个年度打分贴</h2><span class="realtime-num">实时讨论:</span></div><p class="topic-desc"> 挑一个发帖，你来出题！</p>
+      <div class="edui-editor-body"><div id="ueditor_replace" class="edui-body-container" contenteditable="true"><p>正在写的贴子</p></div></div>
+      <ul class="thread-list"><li class="thread-item"><div class="left"><span class="reply-num">3240</span></div><div class="center"><a href="/p/11" class="title track-thread-title">你们根据实力来打分</a>
+        <p class="content">代表作不够硬</p><p class="from-forum">来自<a class="forum-name">起点吧</a></p></div>
+        <div class="right"><p class="author-info"><a class="j_user_card"> 我我发财</a></p><span class="last-time">00:00</span></div></li></ul>`,
+    sent: ["发个年度打分贴", "挑一个发帖，你来出题！", "你们根据实力来打分", "代表作不够硬", "起点吧"],
+  },
+  {
+    id: "tieba",
+    url: "https://tieba.baidu.com/p/1",
+    evidence: "guess",
+    html: `<h3 class="core_title_txt">大家怎么看这件事</h3><div class="p_author_name">楼主大人</div><div class="d_post_content">我觉得还不错</div><span class="lzl_content_main">同意楼上说的</span>`,
+    sent: ["大家怎么看这件事", "我觉得还不错", "同意楼上说的"],
+  },
+  {
     id: "vk",
     url: "https://vk.ru/team",
     evidence: "seen",
@@ -152,6 +192,15 @@ export const FIXTURES: Fixture[] = [
     html: `<div class="headline"><div class="headline-text"><span class="headline-inner-text">我们收集的信息</span></div></div>
       <div id="doc-editor"><canvas></canvas><div id="melo-hidden-editor" contenteditable="true" role="textbox">正在输入的内容</div></div>`,
     sent: ["我们收集的信息"],
+  },
+  {
+    id: "telegraph",
+    url: "https://telegra.ph/api",
+    evidence: "seen",
+    html: `<main class="tl_article"><header class="tl_article_header"><address><a rel="author">作者名字</a></address></header>
+      <article id="_tl_editor" class="tl_article_content ql-container ql-disabled"><div class="ql-editor" contenteditable="false"><h1 dir="auto">Telegraph API</h1>
+      <p dir="auto">is a minimalist publishing tool</p><ul><li><em>String, 1-32 characters</em></li></ul></div></article></main>`,
+    sent: ["is a minimalist publishing tool", "Telegraph API", "String, 1-32 characters"],
   },
   {
     id: "notion",

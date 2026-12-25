@@ -387,6 +387,32 @@ test("a letter inside a same-origin frame is read into the panel", async () => {
   expect(await page.sent()).toEqual(["Добрый день, коллеги"]);
 });
 
+describe("Telegraph, where the article being read is the editor itself", () => {
+  const article = (editable: boolean) =>
+    `<article id="_tl_editor" class="ql-container"><div id="doc" class="ql-editor" contenteditable="${editable}"><p id="first">第一段文字</p><p>第二段文字</p></div></article>`;
+
+  test("a click in the text does not stop its translation", async () => {
+    page = await openPage("https://telegra.ph/x", "");
+    await page.run(`(async () => { document.body.innerHTML = ${JSON.stringify(article(false))}; getSelection().collapse(first.firstChild, 1); ${SETTLE} })()`);
+    expect(await page.panel()).toEqual(["번역:第一段文字", "번역:第二段文字"]);
+  });
+
+  test("what an author writes is not read", async () => {
+    page = await openPage("https://telegra.ph/", article(true));
+    expect(await page.sent()).toEqual([]);
+  });
+});
+
+test("the panel does not blink when an editable document changes its attributes", async () => {
+  page = await openPage(
+    "https://app.notion.com/p/1",
+    `<div contenteditable="true"><div id="leaf" contenteditable="true" data-content-editable-leaf="true">第一段文字</div></div>`,
+  );
+  expect(
+    await page.run<number>(`(async () => { leaf.setAttribute("role", "textbox"); await null; return document.getElementById("social-translator-layer")?.shadowRoot.querySelectorAll("li").length ?? 0; })()`),
+  ).toBe(1);
+});
+
 test("switching off leaves no style behind", async () => {
   const { url, html } = FIXTURES.find(({ id }) => id === "bilibili")!;
   page = await openPage(url, html);

@@ -1,5 +1,5 @@
 import { PROCESSED_ATTR } from "./platforms/types";
-import { isEditable, isFormField, isShadowRoot, isText } from "./safety";
+import { isEditable, isFormField, isInNestedEditor, isShadowRoot, isText } from "./safety";
 import { splitSecrets, type Piece } from "./secrets";
 
 /**
@@ -544,15 +544,16 @@ function restoreLayout(original: string, translated: string): string {
   if (core.length === 0) return original;
   const leading = /^\s*/.exec(original)?.[0] ?? "";
   const trailing = /\s*$/.exec(original)?.[0] ?? "";
-  return `${leading}${hashtagParts(core).marker}${translated.trim()}${trailing}`;
+  const { marker, end } = hashtagParts(core);
+  return `${leading}${marker}${translated.trim()}${end}${trailing}`;
 }
 
 /** Splits a hashtag into its marker and label; non-tags yield an empty marker. */
-function hashtagParts(line: string): { marker: string; label: string } {
+function hashtagParts(line: string): { marker: string; label: string; end: string } {
   const trimmed = line.trim();
   const match = HASHTAG.exec(trimmed);
-  if (!match) return { marker: "", label: trimmed };
-  return { marker: match[1] ?? "", label: match[2] ?? "" };
+  if (!match) return { marker: "", label: trimmed, end: "" };
+  return { marker: match[1] ?? "", label: match[2] ?? "", end: match[3] ?? "" };
 }
 
 /** Minimum characters worth sending to a translator. */
@@ -596,9 +597,10 @@ const ACCOUNT_ID = /^(?:抖音号|小红书号|微信号|QQ号?|UID|ID)\s*[:：]
  * `#使徒さんと繋がりたい` is a readable phrase, and measured on `/Takoyaki770NNT`
  * 7 of a post's 9 lines were tags, so skipping them left the post unreadable.
  * Only the visible label is swapped; the `<a href>` keeps pointing at the
- * original tag, which is the only search page that exists.
+ * original tag, which is the only search page that exists. Weibo and Tieba close
+ * the tag with a second `#`.
  */
-const HASHTAG = /^([#＃])(\S.*)$/s;
+const HASHTAG = /^([#＃])(\S.*?)([#＃]?)$/s;
 
 /**
  * The logged-in SPA splits a link's visible text across sibling spans — measured:
@@ -615,7 +617,9 @@ function isLinkFragment(text: string, parent: HTMLElement): boolean {
 }
 
 function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions): Text[] {
-  const blocked = options.readEditable ? isFormField : isEditable;
+  const blocked = options.readEditable
+    ? (node: Node) => isFormField(node) || isInNestedEditor(node, root)
+    : isEditable;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const text = (node.textContent ?? "").trim();

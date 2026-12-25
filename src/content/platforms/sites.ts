@@ -84,6 +84,42 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     post: ".article-content",
   }),
   defineSite({
+    id: "weibo",
+    hosts: ["weibo.com", "www.weibo.com", "weibo.cn", "www.weibo.cn", "m.weibo.cn"],
+    rules: [
+      // Seen on desktop: the front page, a post with its comments, and a profile. Class
+      // names end in a build hash, so those are matched by their stable part.
+      { kind: "post", selector: '[class*="_wbtext_"]' },
+      { kind: "post", selector: ":is(.con1, .con2) > .text > span:not([class])" },
+      { kind: "post", selector: ".wbpro-side-panel .wbpro-textcut.f14" },
+      { kind: "bio", selector: '[class*="_descText_"]' },
+      { kind: "name", selector: 'a[class*="_name_"], :is(.con1, .con2) > .text > a[usercard]' },
+      // Seen on m.weibo.cn: the front page, a profile, and a post with its comments.
+      { kind: "post", selector: ".weibo-text, .article-des h3, .comment-content h3" },
+      { kind: "bio", selector: ".mod-fil-desc" },
+      { kind: "name", selector: ".m-text-box > a > h3, .comment-content h4" },
+      // Seen on weibo.cn: the front page's topics. Guess: posts, which need a login.
+      { kind: "post", selector: '.c > a[href*="search?containerid"], .c .ctt' },
+    ],
+    // "Show more" and "show less" sit inside the post text.
+    ignore: '.expand, .collapse, .weibo-text > a[href^="/status/"]',
+  }),
+  defineSite({
+    id: "tieba",
+    hosts: ["tieba.baidu.com"],
+    rules: [
+      // Seen: a hot-topic page and its list of threads.
+      { kind: "post", selector: ".topic-title, .topic-desc, .thread-item .title, .thread-item .content" },
+      { kind: "channel", selector: ".thread-item .forum-name" },
+      { kind: "name", selector: ".thread-item .author-info a, .thread-item .last-username a" },
+      // Guess: a forum's thread list, and a thread with its replies. Both, like the front
+      // page, answered with a puzzle to solve.
+      { kind: "post", selector: "a.j_th_tit, .threadlist_abs" },
+      { kind: "post", selector: ".core_title_txt, .d_post_content, .lzl_content_main" },
+      { kind: "name", selector: ".frs-author-name, .p_author_name" },
+    ],
+  }),
+  defineSite({
     id: "vk",
     hosts: ["vk.com", "vk.ru", "m.vk.com", "m.vk.ru"],
     rules: [
@@ -147,6 +183,17 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: ".headline-inner-text" },
     ],
     post: "body",
+  }),
+  defineSite({
+    id: "telegraph",
+    hosts: ["telegra.ph"],
+    display: "overlay",
+    readEditable: true,
+    // Seen on a public article. It is shown in the very Quill editor that its author's
+    // "Edit" button switches on, so the text must not be touched, and is read only
+    // while that editor is off.
+    rules: [{ kind: "post", selector: '.ql-editor[contenteditable="false"] :is(h1, h3, h4, p, li, blockquote, aside, figcaption)' }],
+    post: ".ql-editor",
   }),
   defineSite({
     id: "notion",

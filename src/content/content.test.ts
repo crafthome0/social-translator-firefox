@@ -454,6 +454,12 @@ test("addresses, account ids and codes are not sent", async () => {
   expect(await page.sent()).toEqual(["正文内容"]);
 });
 
+test("a tag keeps the # on both sides, as Weibo writes it", async () => {
+  page = await openPage("https://weibo.com/", `<div class="_wbtext_1" id="tag"><a href="/t">#喜人奇妙夜#</a> 今晚开播</div>`);
+  expect(all(await page.sent())).toEqual(all(["喜人奇妙夜", "今晚开播"]));
+  expect(await page.run<string>("tag.textContent")).toBe("#번역:喜人奇妙夜# 번역:今晚开播");
+});
+
 test("a page that never stops changing is still translated", async () => {
   page = await openPage(PUBLIC, "<i id=tick></i>");
   await page.run(`(async () => {
