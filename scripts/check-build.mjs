@@ -6,15 +6,17 @@ const firefox = JSON.parse(await readFile("dist/firefox/manifest.json", "utf8"))
 const chrome = JSON.parse(await readFile("dist/chrome/manifest.json", "utf8"));
 
 const REQUIRED_MATCHES = [
-  "https://discord.com/channels/*",
+  "https://discord.com/*",
   "https://x.com/*",
   "https://www.douyin.com/*",
   "https://www.xiaohongshu.com/*",
+  "https://www.rednote.com/*",
   "https://www.bilibili.com/*",
   "https://t.bilibili.com/*",
   "https://www.kookapp.cn/*",
   "https://news.qq.com/*",
   "https://new.qq.com/*",
+  "https://www.qq.com/*",
   "https://www.toutiao.com/*",
   "https://m.toutiao.com/*",
   "https://web.telegram.org/*",
@@ -28,9 +30,12 @@ const REQUIRED_MATCHES = [
   "https://vk.com/*",
   "https://m.vk.com/*",
   "https://vk.ru/*",
+  "https://m.vk.ru/*",
   "https://docs.qq.com/*",
   "https://www.notion.so/*",
   "https://notion.so/*",
+  "https://app.notion.com/*",
+  "https://*.notion.site/*",
 ];
 
 for (const [name, manifest] of [["firefox", firefox], ["chrome", chrome]]) {

@@ -49,6 +49,20 @@ describe("sites", () => {
     expect(SITE_MATCHES.some((pattern) => pattern.includes("<all_urls>"))).toBe(false);
   });
 
+  test("covers widened and added host matches", () => {
+    for (const pattern of [
+      "https://discord.com/*",
+      "https://app.notion.com/*",
+      "https://*.notion.site/*",
+      "https://www.qq.com/*",
+      "https://www.rednote.com/*",
+      "https://m.vk.ru/*",
+    ]) {
+      expect(SITE_MATCHES).toContain(pattern);
+    }
+    expect(SITE_MATCHES).not.toContain("https://discord.com/channels/*");
+  });
+
   test("all 14 sites default on", () => {
     for (const site of SITES) expect(site.defaultEnabled).toBe(true);
   });

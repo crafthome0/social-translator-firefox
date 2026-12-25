@@ -31,10 +31,15 @@ export interface SiteInfo {
 }
 
 export const SITES: readonly SiteInfo[] = [
-  { id: "discord", label: "Discord", matches: ["https://discord.com/channels/*"], defaultEnabled: true },
+  { id: "discord", label: "Discord", matches: ["https://discord.com/*"], defaultEnabled: true },
   { id: "x", label: "X", matches: ["https://x.com/*"], defaultEnabled: true },
   { id: "douyin", label: "Douyin", matches: ["https://www.douyin.com/*"], defaultEnabled: true },
-  { id: "xiaohongshu", label: "Xiaohongshu", matches: ["https://www.xiaohongshu.com/*"], defaultEnabled: true },
+  {
+    id: "xiaohongshu",
+    label: "Xiaohongshu",
+    matches: ["https://www.xiaohongshu.com/*", "https://www.rednote.com/*"],
+    defaultEnabled: true,
+  },
   {
     id: "bilibili",
     label: "bilibili",
@@ -45,7 +50,7 @@ export const SITES: readonly SiteInfo[] = [
   {
     id: "qqnews",
     label: "腾讯网",
-    matches: ["https://news.qq.com/*", "https://new.qq.com/*"],
+    matches: ["https://news.qq.com/*", "https://new.qq.com/*", "https://www.qq.com/*"],
     defaultEnabled: true,
   },
   {
@@ -76,14 +81,14 @@ export const SITES: readonly SiteInfo[] = [
   {
     id: "vk",
     label: "VK",
-    matches: ["https://vk.com/*", "https://m.vk.com/*", "https://vk.ru/*"],
+    matches: ["https://vk.com/*", "https://m.vk.com/*", "https://vk.ru/*", "https://m.vk.ru/*"],
     defaultEnabled: true,
   },
   { id: "tencentdocs", label: "Tencent Docs", matches: ["https://docs.qq.com/*"], defaultEnabled: true },
   {
     id: "notion",
     label: "Notion",
-    matches: ["https://www.notion.so/*", "https://notion.so/*"],
+    matches: ["https://www.notion.so/*", "https://notion.so/*", "https://app.notion.com/*", "https://*.notion.site/*"],
     defaultEnabled: true,
   },
 ];
