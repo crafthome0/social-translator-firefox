@@ -120,6 +120,73 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     ],
   }),
   defineSite({
+    id: "niconico",
+    hosts: ["www.nicovideo.jp", "nicovideo.jp", "live.nicovideo.jp"],
+    // The comments that fly over a video are painted on a canvas, so only the list beside
+    // the player can be translated.
+    rules: [
+      // Seen: the ranking, and a video with its description, comment list and tags.
+      { kind: "post", selector: 'a[data-anchor-href*="/watch/"], a[data-anchor-href*="/watch/"] + .lc_1' },
+      { kind: "post", selector: "h1.fs_xl, [data-decoration-video-id] p" },
+      { kind: "post", selector: "[data-index] > .Pressable > div > p:first-child" },
+      { kind: "hashtag", selector: '[data-anchor-area="tags"] > span' },
+      { kind: "name", selector: 'a[data-anchor-href*="/user/"] > p' },
+      // Seen: the front page, and the live front page and program lists.
+      { kind: "post", selector: ".ContentsDigestFrame-cardMetaTitle, .StageRecommendVideoCard-pickupComment, .StageRecommendLiveCard-pickupComment" },
+      { kind: "post", selector: ".AuroraVisionCard-metaContentTitle, .OneLineLinkContainer-item > a, .program-title" },
+      { kind: "name", selector: ".program-provider-card .name-label, .StageRecommendVideoCard-owner" },
+      // Guess: comments beside a running live program.
+      { kind: "post", selector: '[class*="___comment-text___"]' },
+    ],
+  }),
+  defineSite({
+    id: "yahoojapan",
+    hosts: ["www.yahoo.co.jp", "yahoo.co.jp", "news.yahoo.co.jp", "chiebukuro.yahoo.co.jp"],
+    rules: [
+      // Seen: headlines on both front pages. Classes there are build hashes, the links are not.
+      {
+        kind: "post",
+        selector:
+          ':is(a[href^="https://news.yahoo.co.jp/pickup/"], a[href^="https://news.yahoo.co.jp/articles/"]):not([href*="/comments"])',
+      },
+      // Seen: an article, a topic page, and readers' comments.
+      { kind: "post", selector: "#uamods h1, .article_body p, .article_body figcaption" },
+      { kind: "post", selector: "#uamods-pickup h1, #uamods-pickup .highLightSearchTarget" },
+      { kind: "post", selector: "#comment-main h1, #comment-main article article h2 ~ p, #comment-main article article div:has(> h2) ~ p" },
+      { kind: "name", selector: "#comment-main article article h2" },
+      // Guess: Chiebukuro, which answered that the page cannot be shown.
+      { kind: "post", selector: '[class*="Chie-TextBlock__Text"], [class*="Chie-QuestionItem__Text"]' },
+    ],
+    post: "#uamods",
+  }),
+  defineSite({
+    id: "yahoojapan",
+    hosts: ["mail.yahoo.co.jp"],
+    display: "overlay",
+    // Guess: webmail needs a login, so neither these names nor its frames could be checked.
+    rules: [{ kind: "post", selector: ':is([class*="mailbody" i], [id*="mailbody" i], [class*="messagebody" i])' }],
+  }),
+  defineSite({
+    id: "zhihu",
+    hosts: ["www.zhihu.com", "zhihu.com", "zhuanlan.zhihu.com"],
+    rules: [
+      // Seen: the explore page and the front page of the columns.
+      { kind: "post", selector: '.ExploreHomePage-square a[href*="/question/"]' },
+      { kind: "post", selector: ".ExploreSpecialCard-title, .ExploreSpecialCard-contentTitle, .ExploreSpecialCard-contentTag" },
+      { kind: "post", selector: ".ExploreRoundtableCard-title, .ExploreRoundtableCard-intro, .ExploreRoundtableCard-questionTitle" },
+      { kind: "post", selector: ".ExploreCollectionCard-title, .ExploreCollectionCard-contentTitle, .ExploreCollectionCard-contentExcerpt" },
+      { kind: "post", selector: ".ExploreColumnCard-title, .ExploreColumnCard-intro" },
+      { kind: "post", selector: ".ColumnHomeColumnCard-title, .ColumnHomeColumnCard-description" },
+      { kind: "name", selector: ".ExploreCollectionCard-creatorName" },
+      // Guess: questions, answers, column posts, comments and the hot list. Each answered
+      // with an error or a security check.
+      { kind: "post", selector: ".QuestionHeader-title, .ContentItem-title, .Post-Title, .HotItem-title, .HotItem-excerpt" },
+      { kind: "post", selector: ".RichText:not(:has(p)), .RichText :is(p, li, blockquote, h2, h3), .CommentContent" },
+      { kind: "name", selector: ".AuthorInfo-name" },
+    ],
+    post: ".RichText",
+  }),
+  defineSite({
     id: "vk",
     hosts: ["vk.com", "vk.ru", "m.vk.com", "m.vk.ru"],
     rules: [

@@ -130,6 +130,79 @@ export const FIXTURES: Fixture[] = [
     sent: ["大家怎么看这件事", "我觉得还不错", "同意楼上说的"],
   },
   {
+    id: "niconico",
+    url: "https://www.nicovideo.jp/watch/sm9",
+    evidence: "seen",
+    html: `<div data-name="stage"><div data-name="comment"><canvas></canvas></div></div>
+      <div><h1 class="fs_xl fw_bold">新・豪血寺一族 -煩悩解放-</h1><div><time>2007/3/6</time><span>2,317万</span></div></div>
+      <div><a data-anchor="1" data-anchor-area="tags" data-anchor-href="/tag/x" href="/tag/x"><span>重要ニコニコ文化財</span></a></div>
+      <section><header><div aria-label="動画の詳細情報 を開閉する"><h1 class="fw_bold lc_1">動画の詳細情報</h1></div></header>
+        <div data-decoration-video-id="sm9"><div class="Pressable cursor_default"><p class="lh_l">フルコーラスバージョンです</p></div><dl><dt>投稿日時</dt></dl></div></section>
+      <div class="pos_relative"><div data-index="0" style="transform: translateY(0px)"><div class="Pressable cursor_pointer"><div><p class="lc_3" tabindex="0">入り浸って15年という自分に震える</p><p><span>00:00</span></p></div>
+        <span><button aria-label="ニコるボタン 206件">206</button></span></div></div></div>
+      <textarea>書きかけのコメント</textarea>
+      <div><a data-anchor-href="/watch/sm47204025" href="/watch/sm47204025">調査隊とは何か</a><div class="c_textOnLayer.lowEm fs_s lc_1">いじってみな。</div></div>
+      <a data-anchor-href="/user/4" href="/user/4"><p class="fw_bold lc_1">中の人ですよ</p></a>`,
+    sent: ["新・豪血寺一族 -煩悩解放-", "重要ニコニコ文化財", "フルコーラスバージョンです", "入り浸って15年という自分に震える", "調査隊とは何か", "いじってみな。"],
+  },
+  {
+    id: "niconico",
+    url: "https://live.nicovideo.jp/",
+    evidence: "seen",
+    html: `<div class="___program-summary___PzCtd program-summary"><p class="___program-title___UJK1c program-title"><a href="/watch/lv1">第12話「秤聯隊」</a></p></div>
+      <div class="___program-provider-card___TxJNS program-provider-card"><a class="___name-label___V_xeM name-label">朱色の仮面</a></div>`,
+    sent: ["第12話「秤聯隊」"],
+  },
+  {
+    id: "yahoojapan",
+    url: "https://news.yahoo.co.jp/articles/2f72",
+    evidence: "seen",
+    html: `<article id="uamods"><header><h1 class="sc-b9d776c0-1">タモリ、Mステ卒業を発表</h1><p><time>12/25(金)</time></p></header>
+      <div class="article_body highLightSearchTarget"><figure><figcaption><a>最新の姿の反響</a></figcaption></figure><p>タモリさんが大型音楽特番「<a data-query="x">ミュージックステーション</a>」に出演。</p></div>
+      <a href="https://news.yahoo.co.jp/articles/2f72/comments">コメントを見る</a></article>
+      <a href="https://news.yahoo.co.jp/pickup/6607615"><div><h1><span>後発地震注意情報 呼びかけ終了</span></h1><time>12/25(金) 6:01</time></div></a>`,
+    sent: ["タモリ、Mステ卒業を発表", "最新の姿の反響", "タモリさんが大型音楽特番「", "ミュージックステーション", "」に出演。", "後発地震注意情報 呼びかけ終了"],
+  },
+  {
+    id: "yahoojapan",
+    url: "https://news.yahoo.co.jp/articles/2f72/comments",
+    evidence: "seen",
+    html: `<article id="comment-main"><header><h1><a href="https://news.yahoo.co.jp/articles/2f72">番組の卒業を発表</a></h1></header><ul><li><article><div><p>このコメントを削除しますか？</p></div>
+      <article><div><div><h2><a>known</a></h2></div><button>非表示・報告</button><ul><li><span>今後表示されなくなります</span></li></ul><p>厳しくなってきたのかと思う。</p></div></article></article></li></ul></article>`,
+    sent: ["番組の卒業を発表", "厳しくなってきたのかと思う。"],
+  },
+  {
+    id: "yahoojapan",
+    url: "https://chiebukuro.yahoo.co.jp/question_detail/q1",
+    evidence: "guess",
+    html: `<div class="ClapLv1TextBlock_Chie-TextBlock__Text__etZbS">この漢字は何と読みますか</div>`,
+    sent: ["この漢字は何と読みますか"],
+  },
+  {
+    id: "yahoojapan",
+    url: "https://mail.yahoo.co.jp/",
+    evidence: "guess",
+    html: `<div id="mailBody"><p>お世話になっております</p><p>taro@example.co.jp</p></div>`,
+    sent: ["お世話になっております"],
+  },
+  {
+    id: "zhihu",
+    url: "https://www.zhihu.com/explore",
+    evidence: "seen",
+    html: `<div class="ExploreHomePage-square"><div class="css-1g4zjtl"><a class="css-1u3u1p5" href="https://www.zhihu.com/question/21">你打算过平安夜吗？</a></div><div>663 万浏览 · 1842 回答</div></div>
+      <div class="ExploreCollectionCard-contentItem"><a class="ExploreCollectionCard-contentTitle" href="https://zhuanlan.zhihu.com/p/2">网约车只减少了11%</a><div class="ExploreCollectionCard-contentExcerpt">我最近一直在思考一个问题。</div>
+        <span class="ExploreCollectionCard-contentCountTag">3,019 赞同</span></div>`,
+    sent: ["你打算过平安夜吗？", "网约车只减少了11%", "我最近一直在思考一个问题。"],
+  },
+  {
+    id: "zhihu",
+    url: "https://www.zhihu.com/question/1",
+    evidence: "guess",
+    html: `<h1 class="QuestionHeader-title">为什么天空是蓝色的</h1><div class="RichContent-inner"><span class="RichText"><p>因为瑞利散射。</p><ul><li>波长越短越明显</li></ul></span></div>
+      <div class="CommentContent">讲得很清楚</div><div class="DraftEditor-root"><div contenteditable="true" class="RichText"><p>还没写完的回答</p></div></div>`,
+    sent: ["为什么天空是蓝色的", "因为瑞利散射。", "波长越短越明显", "讲得很清楚"],
+  },
+  {
     id: "vk",
     url: "https://vk.ru/team",
     evidence: "seen",
