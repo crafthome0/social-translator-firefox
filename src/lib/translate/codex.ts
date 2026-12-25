@@ -1,3 +1,4 @@
+import { ext } from "../browser";
 import {
   CODEX_API_BASE,
   getValidTokens,
@@ -5,8 +6,16 @@ import {
   refreshAfterUnauthorized,
   type CodexTokens,
 } from "./codex-auth";
-import { isReasoningEffort, type EffortSetting } from "./effort";
-import { readErrorDetail } from "./http";
+import { isReasoningEffort, REASONING_EFFORTS, type EffortSetting, type ReasoningEffort } from "./effort";
+import {
+  fetchWithTimeout,
+  isTimeoutError,
+  MODELS_TIMEOUT_MS,
+  readErrorDetail,
+  TRANSLATION_TIMEOUT_MS,
+  withTimeout,
+} from "./http";
+import type { OpenAiModelInfo } from "./openai-compatible";
 import { parseTranslatedArray, translationSystemPrompt } from "./prompt";
 import { TranslationError, type TranslateResult } from "./types";
 
@@ -23,6 +32,7 @@ export async function translateBatch(
   model: string,
   sourceLanguage?: string,
   reasoningEffort?: EffortSetting,
+  timeoutMs = TRANSLATION_TIMEOUT_MS,
 ): Promise<TranslateResult[]> {
   if (texts.length === 0) return [];
   if (!model.trim()) throw new TranslationError("Codex model is not configured", "codex", "config");
@@ -39,32 +49,44 @@ export async function translateBatch(
     throw new TranslationError("Codex login is missing an account id", "codex", "auth");
   }
   const body = buildRequestBody(model, texts, targetLanguage, sourceLanguage, effort);
+  const explicitSource = sourceLanguage && sourceLanguage !== "auto" ? sourceLanguage : null;
 
-  let response = await postResponses(tokens, body);
-  if (response.status === 401) {
-    tokens = await refreshAfterUnauthorized(tokens.accessToken);
-    response = await postResponses(tokens, body);
-  }
-  if (!response.ok) throw await statusError(response);
-
-  const content = await readResponseText(response);
-  let items: ReturnType<typeof parseTranslatedArray>;
   try {
-    items = parseTranslatedArray(content, texts);
+    return await withTimeout(timeoutMs, async (signal) => {
+      let response = await postResponses(tokens, body, signal);
+      if (response.status === 401) {
+        tokens = await refreshAfterUnauthorized(tokens.accessToken);
+        response = await postResponses(tokens, body, signal);
+      }
+      if (!response.ok) throw await statusError(response);
+
+      const content = await readResponseText(response);
+      let items: ReturnType<typeof parseTranslatedArray>;
+      try {
+        items = parseTranslatedArray(content, texts);
+      } catch (error) {
+        throw new TranslationError(
+          error instanceof Error ? error.message : "unexpected response shape",
+          "codex",
+          "unknown",
+        );
+      }
+
+      return items.map((item) => ({
+        translated: item.translated,
+        sourceLanguage: explicitSource ?? item.sourceLanguage,
+        provider: "codex" as const,
+      }));
+    });
   } catch (error) {
+    if (error instanceof TranslationError) throw error;
     throw new TranslationError(
-      error instanceof Error ? error.message : "unexpected response shape",
+      isTimeoutError(error) ? "request timed out" : "network request failed",
       "codex",
-      "unknown",
+      "network",
+      { cause: error },
     );
   }
-
-  const explicitSource = sourceLanguage && sourceLanguage !== "auto" ? sourceLanguage : null;
-  return items.map((item) => ({
-    translated: item.translated,
-    sourceLanguage: explicitSource ?? item.sourceLanguage,
-    provider: "codex" as const,
-  }));
 }
 
 function buildRequestBody(
@@ -95,22 +117,104 @@ function buildRequestBody(
   return JSON.stringify(body);
 }
 
-async function postResponses(tokens: CodexTokens, body: string): Promise<Response> {
-  try {
-    return await fetch(`${CODEX_API_BASE}/responses`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-        Authorization: `Bearer ${tokens.accessToken}`,
-        "chatgpt-account-id": tokens.accountId,
-        originator: "codex_cli_rs",
-      },
-      body,
-    });
-  } catch (error) {
-    throw new TranslationError("network request failed", "codex", "network", { cause: error });
+function postResponses(tokens: CodexTokens, body: string, signal: AbortSignal): Promise<Response> {
+  return fetch(`${CODEX_API_BASE}/responses`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      Authorization: `Bearer ${tokens.accessToken}`,
+      "chatgpt-account-id": tokens.accountId,
+      originator: "codex_cli_rs",
+    },
+    body,
+    signal,
+  });
+}
+
+/**
+ * Lists Codex models from the same endpoint openai/codex uses:
+ * GET {CODEX_API_BASE}/models?client_version=<version>. Only picker-visible
+ * models (`visibility: "list"`) are shown, in the server's priority order.
+ */
+export async function listModels(timeoutMs = MODELS_TIMEOUT_MS): Promise<OpenAiModelInfo[]> {
+  if (!(await hasCodexPermission())) {
+    throw new TranslationError("Codex host permission not granted", "codex", "permission");
   }
+  let tokens = await getValidTokens();
+  if (!tokens.accountId) {
+    throw new TranslationError("Codex login is missing an account id", "codex", "auth");
+  }
+  let response = await getModels(tokens, timeoutMs);
+  if (response.status === 401) {
+    tokens = await refreshAfterUnauthorized(tokens.accessToken);
+    response = await getModels(tokens, timeoutMs);
+  }
+  if (!response.ok) throw await statusError(response);
+
+  const body: unknown = await response.json().catch(() => null);
+  const models = parseCodexModels(body);
+  if (models === null) {
+    throw new TranslationError("unexpected response shape", "codex", "unknown");
+  }
+  return models;
+}
+
+async function getModels(tokens: CodexTokens, timeoutMs: number): Promise<Response> {
+  const manifest = (ext().runtime as { getManifest?: () => { version?: string } }).getManifest?.();
+  const version = manifest?.version ?? "0.1.0";
+  const url = `${CODEX_API_BASE}/models?client_version=${encodeURIComponent(version)}`;
+  try {
+    return await fetchWithTimeout(
+      url,
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${tokens.accessToken}`,
+          "chatgpt-account-id": tokens.accountId,
+          originator: "codex_cli_rs",
+        },
+      },
+      timeoutMs,
+    );
+  } catch (error) {
+    throw new TranslationError(
+      isTimeoutError(error) ? "request timed out" : "network request failed",
+      "codex",
+      "network",
+      { cause: error },
+    );
+  }
+}
+
+function parseCodexModels(body: unknown): OpenAiModelInfo[] | null {
+  if (!isRecord(body) || !Array.isArray(body.models)) return null;
+  const entries: { info: OpenAiModelInfo; priority: number; order: number }[] = [];
+  const seen = new Set<string>();
+  for (const [order, item] of body.models.entries()) {
+    if (!isRecord(item) || typeof item.slug !== "string" || typeof item.visibility !== "string") return null;
+    const id = item.slug.trim();
+    if (!id || seen.has(id)) continue;
+    if (item.visibility !== "list") continue;
+    seen.add(id);
+    const info: OpenAiModelInfo = { id };
+    if (Array.isArray(item.supported_reasoning_levels)) {
+      const found = new Set<ReasoningEffort>();
+      for (const entry of item.supported_reasoning_levels) {
+        const effort = typeof entry === "string" ? entry : isRecord(entry) ? entry.effort : undefined;
+        if (isReasoningEffort(effort)) found.add(effort);
+      }
+      info.supportedEfforts = REASONING_EFFORTS.filter((effort) => found.has(effort));
+    }
+    const priority =
+      typeof item.priority === "number" && Number.isFinite(item.priority)
+        ? item.priority
+        : Number.MAX_SAFE_INTEGER;
+    entries.push({ info, priority, order });
+  }
+  entries.sort((a, b) => a.priority - b.priority || a.order - b.order);
+  return entries.map(({ info }) => info);
 }
 
 async function readResponseText(response: Response): Promise<string> {

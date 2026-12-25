@@ -191,6 +191,55 @@ describe("background message handling", () => {
     for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
   });
 
+  test("limits concurrency per engine so a stalled engine does not block others", async () => {
+    env.sync.data.settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://llm.example.com/v1",
+      openaiModel: "m",
+    };
+    await vaultSet("providerSecrets", {
+      googleApiKey: "",
+      openaiApiKey: "sk-openai",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
+    const gates: (() => void)[] = [];
+    const calls = installFetch((url) => {
+      if (url.includes("llm.example.com")) {
+        return new Promise<Response>((resolve) => {
+          gates.push(() => resolve(jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] })));
+        });
+      }
+      return jsonResponse([["안녕"], ["en"]]);
+    });
+    const pending = Array.from({ length: 4 }, (_, index) =>
+      send(
+        {
+          kind: "translate-batch",
+          texts: [`Stalled ${String(index)}`],
+          targetLanguage: "ko",
+          preferredProvider: "openai-compatible",
+        },
+        tabSender,
+      ),
+    );
+    await sleep(20);
+    expect(calls.filter((call) => call.url.includes("llm.example.com"))).toHaveLength(2);
+
+    const google = await send(
+      { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "google-free" },
+      tabSender,
+    );
+    expect(google.reply).toMatchObject({ ok: true, value: [{ translated: "안녕", provider: "google-free" }] });
+    expect(calls.filter((call) => call.url.includes("translate-pa.googleapis.com"))).toHaveLength(1);
+
+    for (let index = 0; index < 4; index += 1) {
+      while (gates.length <= index) await sleep(5);
+      gates[index]!();
+    }
+    const replies = await Promise.all(pending);
+    for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
+  });
+
   test("codex translation uses the model from settings", async () => {
     env.sync.data.settings = { preferredProvider: "codex", codexModel: "custom-codex-model" };
     await vaultSet("codexAuth", {
@@ -263,6 +312,41 @@ describe("background message handling", () => {
     expect(fromTab).toEqual({ keptOpen: false, reply: { ok: false, error: "forbidden" } });
   });
 
+  test("lists Codex models for the popup using saved tokens and blocks content scripts", async () => {
+    await vaultSet("codexAuth", {
+      accessToken: "access-models",
+      refreshToken: "refresh-1",
+      idToken: "",
+      accountId: "acct-1",
+      email: "",
+      planType: "",
+      expiresAt: Date.now() + 3_600_000,
+    });
+    const calls = installFetch(() =>
+      jsonResponse({
+        models: [
+          {
+            slug: "gpt-6.3-astra",
+            visibility: "list",
+            priority: 1,
+            supported_reasoning_levels: [{ effort: "high" }],
+          },
+          { slug: "hidden-model", visibility: "hide", priority: 2 },
+        ],
+      }),
+    );
+    const fromPopup = await send({ kind: "codex-models" }, popupSender);
+    expect(fromPopup).toEqual({
+      keptOpen: true,
+      reply: { ok: true, value: [{ id: "gpt-6.3-astra", supportedEfforts: ["high"] }] },
+    });
+    expect(calls[0]!.url).toBe("https://chatgpt.com/backend-api/codex/models?client_version=0.1.0");
+    expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer access-models");
+
+    const fromTab = await send({ kind: "codex-models" }, tabSender);
+    expect(fromTab).toEqual({ keptOpen: false, reply: { ok: false, error: "forbidden" } });
+  });
+
   test("does not fetch an OpenAI model list without host permission", async () => {
     env = installBrowser({ allowedOrigins: () => false });
     env.sync.data.settings = { preferredProvider: "openai-compatible", openaiBaseUrl: "https://llm.example.com/v1" };
@@ -293,7 +377,7 @@ describe("background message handling", () => {
       expiresAt: Date.now() + 3_600_000,
     });
     expect(await vaultGet("providerSecrets")).toBeDefined();
-    for (const kind of ["codex-status", "codex-login-start", "codex-logout"]) {
+    for (const kind of ["codex-status", "codex-login-start", "codex-logout", "codex-models"]) {
       const result = await send({ kind }, tabSender);
       expect(result).toEqual({ keptOpen: false, reply: { ok: false, error: "forbidden" } });
     }

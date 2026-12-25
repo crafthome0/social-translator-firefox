@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { listModels, translateBatch as translateOpenAi } from "../src/lib/translate/openai-compatible";
-import { translateBatch as translateCodex } from "../src/lib/translate/codex";
+import { listModels as listCodexModels, translateBatch as translateCodex } from "../src/lib/translate/codex";
 import { translateBatch as translateGoogleFree } from "../src/lib/translate/google-free";
 import { translateBatch as translateGoogleOfficial } from "../src/lib/translate/google-official";
 import { TranslationError } from "../src/lib/translate/types";
@@ -79,6 +79,31 @@ describe("openai-compatible provider", () => {
       { translated: "안녕", sourceLanguage: "en", provider: "openai-compatible" },
       { translated: "こんにちは", sourceLanguage: "ja", provider: "openai-compatible" },
     ]);
+  });
+
+  test("accepts a string-only response and reports und", async () => {
+    installFetch(() => jsonResponse({ choices: [{ message: { content: '["안녕"]' } }] }));
+    const results = await translateOpenAi(["Hello"], "ko", {
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    });
+    expect(results).toEqual([{ translated: "안녕", sourceLanguage: "und", provider: "openai-compatible" }]);
+  });
+
+  test("times out a stalled translation request", async () => {
+    const calls = installFetch(() => new Promise<Response>(() => {}));
+    const error = await translateOpenAi(
+      ["Hello"],
+      "ko",
+      { baseUrl: "https://llm.example.com/v1", apiKey: "k", model: "m" },
+      undefined,
+      25,
+    ).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(TranslationError);
+    expect((error as TranslationError).reason).toBe("network");
+    expect((error as Error).message).toContain("timed out");
+    expect((calls[0]!.init.signal as AbortSignal | undefined)?.aborted).toBe(true);
   });
 
   test("rejects an empty translation for non-empty input", async () => {
@@ -295,6 +320,30 @@ describe("codex provider", () => {
     ]);
   });
 
+  test("accepts a string-only response and reports und", async () => {
+    await seedTokens("access-token-1");
+    installFetch(() =>
+      sseResponse([
+        { type: "response.output_text.delta", delta: '["안녕"]' },
+        { type: "response.completed", response: { output: [] } },
+      ]),
+    );
+    const results = await translateCodex(["Hello"], "ko", "gpt-6.3-astra");
+    expect(results).toEqual([{ translated: "안녕", sourceLanguage: "und", provider: "codex" }]);
+  });
+
+  test("times out a stalled translation request", async () => {
+    await seedTokens("access-token-1");
+    const calls = installFetch(() => new Promise<Response>(() => {}));
+    const error = await translateCodex(["Hello"], "ko", "gpt-6.3-astra", undefined, undefined, 25).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(TranslationError);
+    expect((error as TranslationError).reason).toBe("network");
+    expect((error as Error).message).toContain("timed out");
+    expect((calls[0]!.init.signal as AbortSignal | undefined)?.aborted).toBe(true);
+  });
+
   test("refreshes once on 401 and retries with the new access token", async () => {
     await seedTokens("old-access");
     const newAccess = jwt(authPayload({ expSeconds: Math.floor(Date.now() / 1000) + 3600 }));
@@ -380,6 +429,93 @@ describe("codex provider", () => {
   });
 });
 
+describe("codex model list", () => {
+  async function seedTokens(accessToken = jwt(authPayload()), overrides: Record<string, unknown> = {}) {
+    await vaultSet("codexAuth", {
+      accessToken,
+      refreshToken: "refresh-1",
+      idToken: jwt(authPayload()),
+      accountId: "acct-1",
+      email: "user@example.com",
+      planType: "plus",
+      expiresAt: Date.now() + 3_600_000,
+      ...overrides,
+    });
+  }
+
+  test("GETs the Codex models endpoint with auth headers and lists visible models in priority order", async () => {
+    await seedTokens("access-token-1");
+    const calls = installFetch(() =>
+      jsonResponse({
+        models: [
+          { slug: "hidden", visibility: "hide", priority: 1, supported_reasoning_levels: [{ effort: "low" }] },
+          {
+            slug: "gpt-b",
+            visibility: "list",
+            priority: 2,
+            supported_reasoning_levels: [{ effort: "high" }, { effort: "max" }],
+          },
+          { slug: "gpt-a", visibility: "list", priority: 1, supported_reasoning_levels: [{ effort: "low" }] },
+          { slug: "gpt-a", visibility: "list", priority: 3 },
+          { slug: "", visibility: "list", priority: 4 },
+        ],
+      }),
+    );
+    const models = await listCodexModels();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://chatgpt.com/backend-api/codex/models?client_version=0.1.0");
+    expect(calls[0]!.init.method).toBe("GET");
+    const headers = calls[0]!.init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer access-token-1");
+    expect(headers["chatgpt-account-id"]).toBe("acct-1");
+    expect(headers.originator).toBe("codex_cli_rs");
+    expect(models).toEqual([
+      { id: "gpt-a", supportedEfforts: ["low"] },
+      { id: "gpt-b", supportedEfforts: ["high", "max"] },
+    ]);
+  });
+
+  test("refreshes once on 401 and retries the model list", async () => {
+    await seedTokens("old-access");
+    const newAccess = jwt(authPayload({ expSeconds: Math.floor(Date.now() / 1000) + 3600 }));
+    const calls = installFetch((url, init) => {
+      if (url === "https://auth.openai.com/oauth/token") {
+        return jsonResponse({ access_token: newAccess, refresh_token: "refresh-2" });
+      }
+      const headers = init.headers as Record<string, string>;
+      if (headers.Authorization === "Bearer old-access") return new Response("", { status: 401 });
+      return jsonResponse({ models: [{ slug: "gpt-a", visibility: "list", priority: 1 }] });
+    });
+    const models = await listCodexModels();
+    expect(models).toEqual([{ id: "gpt-a" }]);
+    expect(calls.filter((call) => call.url.includes("/backend-api/codex/models"))).toHaveLength(2);
+  });
+
+  test("rejects when logged out or when the response is malformed, without leaking the token", async () => {
+    const calls = installFetch(() => jsonResponse({ models: [] }));
+    const loggedOut = await listCodexModels().catch((e: unknown) => e);
+    expect((loggedOut as TranslationError).reason).toBe("auth");
+    expect(calls).toHaveLength(0);
+
+    await seedTokens("secret-access-token");
+    for (const body of [{ data: [] }, { models: [{ slug: 1, visibility: "list" }] }, { models: "nope" }]) {
+      installFetch(() => jsonResponse(body));
+      const malformed = await listCodexModels().catch((e: unknown) => e);
+      expect(malformed).toBeInstanceOf(TranslationError);
+      expect((malformed as Error).message).not.toContain("secret-access-token");
+    }
+  });
+
+  test("requires the Codex host permission", async () => {
+    env = installBrowser({ allowedOrigins: () => false });
+    await seedTokens("secret-access-token");
+    const calls = installFetch(() => jsonResponse({ models: [] }));
+    const error = await listCodexModels().catch((e: unknown) => e);
+    expect((error as TranslationError).reason).toBe("permission");
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("google providers validate batch size and empty translations", () => {
   test("google-free rejects fewer translations than inputs", async () => {
     installFetch(() => jsonResponse([["only one"], ["en"]]));
@@ -432,5 +568,21 @@ describe("google providers validate batch size and empty translations", () => {
     );
     const error = await translateGoogleOfficial(["Hello"], "ko", "key").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TranslationError);
+  });
+
+  test("google-free and google-official time out a stalled request", async () => {
+    installFetch(() => new Promise<Response>(() => {}));
+    const free = await translateGoogleFree(["Hello"], "ko", "auto", 25).catch((e: unknown) => e);
+    expect(free).toBeInstanceOf(TranslationError);
+    expect((free as TranslationError).reason).toBe("network");
+    expect((free as Error).message).toContain("timed out");
+
+    installFetch(() => new Promise<Response>(() => {}));
+    const official = await translateGoogleOfficial(["Hello"], "ko", "key", undefined, 25).catch(
+      (e: unknown) => e,
+    );
+    expect(official).toBeInstanceOf(TranslationError);
+    expect((official as TranslationError).reason).toBe("network");
+    expect((official as Error).message).toContain("timed out");
   });
 });

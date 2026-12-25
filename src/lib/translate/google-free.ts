@@ -1,3 +1,4 @@
+import { fetchWithTimeout, isTimeoutError, TRANSLATION_TIMEOUT_MS } from "./http";
 import {
   TranslationError,
   type TranslateResult,
@@ -99,6 +100,7 @@ export async function translateBatch(
   texts: readonly string[],
   targetLanguage: string,
   sourceLanguage = "auto",
+  timeoutMs = TRANSLATION_TIMEOUT_MS,
 ): Promise<TranslateResult[]> {
   if (texts.length === 0) return [];
 
@@ -113,16 +115,25 @@ export async function translateBatch(
 
   let response: Response;
   try {
-    response = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json+protobuf",
-        "X-Goog-API-Key": PUBLIC_KEY,
+    response = await fetchWithTimeout(
+      ENDPOINT,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json+protobuf",
+          "X-Goog-API-Key": PUBLIC_KEY,
+        },
+        body: JSON.stringify([[payload, sourceLanguage, targetLanguage], "te_lib"]),
       },
-      body: JSON.stringify([[payload, sourceLanguage, targetLanguage], "te_lib"]),
-    });
+      timeoutMs,
+    );
   } catch (error) {
-    throw new TranslationError("network request failed", "google-free", "network", { cause: error });
+    throw new TranslationError(
+      isTimeoutError(error) ? "request timed out" : "network request failed",
+      "google-free",
+      "network",
+      { cause: error },
+    );
   }
 
   if (!response.ok) {

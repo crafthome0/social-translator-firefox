@@ -145,6 +145,7 @@ async function exerciseBackground(dir, globalName) {
   runInNewContext(bundle, {
     [globalName]: api,
     fetch,
+    AbortController,
     setTimeout,
     clearTimeout,
     console,

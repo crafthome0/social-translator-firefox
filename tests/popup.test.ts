@@ -30,10 +30,15 @@ const FAKE_API = `<script>
         if (message.kind === "openai-models") {
           return JSON.parse(localStorage.getItem("modelsReply") ?? '{"ok":false,"error":"not mocked"}');
         }
+        if (message.kind === "codex-models") {
+          return JSON.parse(localStorage.getItem("codexModelsReply") ?? '{"ok":false,"error":"not mocked"}');
+        }
         if (message.kind === "translation-error") {
           return JSON.parse(localStorage.getItem("translationErrorReply") ?? '{"ok":true,"value":null}');
         }
-        if (message.kind === "codex-status") return { ok: true, value: { loggedIn: false } };
+        if (message.kind === "codex-status") {
+          return JSON.parse(localStorage.getItem("codexStatusReply") ?? '{"ok":true,"value":{"loggedIn":false}}');
+        }
         return { ok: false, error: "not mocked" };
       },
     },
@@ -54,6 +59,36 @@ const open = async () => {
 };
 const visible = () =>
   run<boolean[]>(`["kind-posts", "source-auto", "site-list"].map((id) => document.getElementById(id).checkVisibility())`);
+const wait = (ms: number) => run(`new Promise((done) => setTimeout(done, ${ms}))`);
+const resetAll = async () => {
+  await view.navigate(`${server.url.origin}/blank`);
+  await run(`(async () => {
+    localStorage.clear();
+    await new Promise((resolve) => {
+      const request = indexedDB.deleteDatabase("social-translator-secrets");
+      request.onsuccess = request.onerror = request.onblocked = () => resolve(undefined);
+    });
+  })()`);
+};
+const readSecret = () =>
+  run<Record<string, unknown> | null>(`(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("social-translator-secrets", 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains("kv")) request.result.createObjectStore("kv");
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const value = await new Promise((resolve, reject) => {
+      const tx = db.transaction("kv", "readonly");
+      const get = tx.objectStore("kv").get("providerSecrets");
+      get.onsuccess = () => resolve(get.result ?? null);
+      get.onerror = () => reject(get.error);
+    });
+    db.close();
+    return value;
+  })()`);
 
 beforeAll(async () => {
   const built = await Bun.build({ entrypoints: [`${root}src/popup/index.ts`], target: "browser", format: "esm" });
@@ -64,6 +99,7 @@ beforeAll(async () => {
     fetch(request) {
       const { pathname } = new URL(request.url);
       if (pathname === "/") return new Response(html, { headers: { "content-type": "text/html" } });
+      if (pathname === "/blank") return new Response("<!doctype html><title>blank</title>");
       if (pathname === "/popup.js") return new Response(script, { headers: { "content-type": "text/javascript" } });
       return new Response(Bun.file(`${root}public${pathname}`));
     },
@@ -399,4 +435,232 @@ test("shows a server effort rejection in the popup and hides it when the selecti
   })()`);
   expect(await run<boolean>(`document.getElementById("codex-effort-error").hidden`)).toBe(true);
   await run(`localStorage.clear()`);
+});
+
+test("keeps the OpenAI key when the address changes, binds a key entered first, and never moves it to a new origin", async () => {
+  await resetAll();
+  await open();
+  await run(`(() => {
+    const key = document.getElementById("openai-api-key");
+    key.value = "sk-first";
+    key.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await wait(500);
+  expect(await readSecret()).toMatchObject({ openaiApiKey: "sk-first", openaiApiKeyOrigin: "" });
+
+  await run(`(() => {
+    const url = document.getElementById("openai-base-url");
+    url.value = "https://llm.example.com/v1";
+    url.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await wait(500);
+  expect(await readSecret()).toMatchObject({ openaiApiKey: "sk-first", openaiApiKeyOrigin: "https://llm.example.com" });
+  expect(await run<string>(`document.getElementById("openai-api-key").value`)).toBe("sk-first");
+
+  await open();
+  expect(await run<string>(`document.getElementById("openai-api-key").value`)).toBe("sk-first");
+
+  await run(`(() => {
+    const url = document.getElementById("openai-base-url");
+    url.value = "https://other.example.com/v1";
+    url.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await wait(500);
+  expect(await readSecret()).toMatchObject({ openaiApiKey: "sk-first", openaiApiKeyOrigin: "https://llm.example.com" });
+  expect(await run<string>(`JSON.parse(localStorage.getItem("sync:settings")).settings.openaiBaseUrl`)).toBe(
+    "https://other.example.com/v1",
+  );
+
+  await open();
+  expect(await run<string>(`document.getElementById("openai-api-key").value`)).toBe("");
+  expect(await readSecret()).toMatchObject({ openaiApiKey: "sk-first", openaiApiKeyOrigin: "https://llm.example.com" });
+
+  await run(`(() => {
+    const url = document.getElementById("openai-base-url");
+    url.value = "https://llm.example.com/v1";
+    url.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await wait(500);
+  expect(await run<string>(`document.getElementById("openai-api-key").value`)).toBe("sk-first");
+  expect(await readSecret()).toMatchObject({ openaiApiKey: "sk-first", openaiApiKeyOrigin: "https://llm.example.com" });
+  await resetAll();
+});
+
+test("offers all server models in a picker even when a model is already set, keeps direct typing, and reports list failures", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: "https://llm.example.com/v1",
+        openaiModel: "custom-model",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-a" }, { id: "gpt-b" }] }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.querySelectorAll("#openai-model-pick option").length < 3) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(await run<boolean>(`document.getElementById("openai-model-pick-row").checkVisibility()`)).toBe(true);
+  expect(await run<string>(`document.getElementById("openai-model-label").textContent`)).toBe("직접 입력");
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#openai-model-pick option")].map((option) => option.value)`),
+  ).toEqual(["custom-model", "gpt-a", "gpt-b"]);
+  expect(await run<string>(`document.getElementById("openai-model-pick").value`)).toBe("custom-model");
+  expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("custom-model");
+  expect(await run<boolean>(`document.getElementById("openai-model").checkVisibility()`)).toBe(true);
+
+  await run(`(() => {
+    const pick = document.getElementById("openai-model-pick");
+    pick.value = "gpt-b";
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("gpt-b");
+  await run(`(async () => {
+    while (JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.openaiModel !== "gpt-b") {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+
+  await run(`(() => {
+    const input = document.getElementById("openai-model");
+    input.value = "typed-model";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#openai-model-pick option")].map((option) => option.value)`),
+  ).toEqual(["typed-model", "gpt-a", "gpt-b"]);
+  expect(await run<string>(`document.getElementById("openai-model-pick").value`)).toBe("typed-model");
+  await run(`(async () => {
+    while (JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.openaiModel !== "typed-model") {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+
+  await run(`localStorage.setItem("modelsReply", JSON.stringify({ ok: false, error: "HTTP 404" }))`);
+  await open();
+  await run(`(async () => {
+    while (document.getElementById("openai-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(await run<boolean>(`document.getElementById("openai-model-pick-row").checkVisibility()`)).toBe(false);
+  expect(await run<string>(`document.getElementById("openai-model-label").textContent`)).toBe("모델");
+  expect(await run<string>(`document.getElementById("openai-model-error").textContent`)).toBe(
+    "모델 목록을 불러오지 못했어요",
+  );
+  expect(
+    await run<boolean>(`(() => {
+      const input = document.getElementById("openai-model");
+      input.value = "typed-after-failure";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return input.disabled === false && input.value === "typed-after-failure";
+    })()`),
+  ).toBe(true);
+  await resetAll();
+});
+
+test("offers the Codex model list in a picker with direct typing and a short failure notice", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: { preferredProvider: "codex", codexModel: "gpt-6.3-astra" },
+    }));
+    localStorage.setItem("codexStatusReply", JSON.stringify({ ok: true, value: { loggedIn: true } }));
+    localStorage.setItem("codexModelsReply", JSON.stringify({
+      ok: true,
+      value: [
+        { id: "gpt-6.3-astra", supportedEfforts: ["low", "high"] },
+        { id: "gpt-6.2-sol", supportedEfforts: ["medium"] },
+      ],
+    }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.querySelectorAll("#codex-model-pick option").length < 2) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(await run<boolean>(`document.getElementById("codex-model-pick-row").checkVisibility()`)).toBe(true);
+  expect(await run<string>(`document.getElementById("codex-model-label").textContent`)).toBe("직접 입력");
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#codex-model-pick option")].map((option) => option.value)`),
+  ).toEqual(["gpt-6.3-astra", "gpt-6.2-sol"]);
+  expect(await run<string>(`document.getElementById("codex-model-pick").value`)).toBe("gpt-6.3-astra");
+  expect(await run<string>(`document.getElementById("codex-model").value`)).toBe("gpt-6.3-astra");
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#codex-effort option")].map((option) => option.value)`),
+  ).toEqual(["", "low", "high"]);
+
+  await run(`(() => {
+    const pick = document.getElementById("codex-model-pick");
+    pick.value = "gpt-6.2-sol";
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  expect(await run<string>(`document.getElementById("codex-model").value`)).toBe("gpt-6.2-sol");
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#codex-effort option")].map((option) => option.value)`),
+  ).toEqual(["", "medium"]);
+  await run(`(async () => {
+    while (JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.codexModel !== "gpt-6.2-sol") {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+
+  await run(`(() => {
+    const input = document.getElementById("codex-model");
+    input.value = "custom-codex";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#codex-model-pick option")].map((option) => option.value)`),
+  ).toEqual(["custom-codex", "gpt-6.3-astra", "gpt-6.2-sol"]);
+  expect(await run<string>(`document.getElementById("codex-model-pick").value`)).toBe("custom-codex");
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#codex-effort option")].map((option) => option.value)`),
+  ).toEqual(["", "none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+  await run(`(async () => {
+    while (JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.codexModel !== "custom-codex") {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+
+  await run(`localStorage.setItem("codexModelsReply", JSON.stringify({ ok: false, error: "HTTP 500" }))`);
+  await open();
+  await run(`(async () => {
+    while (document.getElementById("codex-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(await run<boolean>(`document.getElementById("codex-model-pick-row").checkVisibility()`)).toBe(false);
+  expect(await run<string>(`document.getElementById("codex-model-label").textContent`)).toBe("모델");
+  expect(await run<string>(`document.getElementById("codex-model-error").textContent`)).toBe(
+    "모델 목록을 불러오지 못했어요",
+  );
+  expect(
+    await run<boolean>(`(() => {
+      const input = document.getElementById("codex-model");
+      input.value = "typed-codex";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return input.disabled === false && input.value === "typed-codex";
+    })()`),
+  ).toBe(true);
+  await resetAll();
+});
+
+test("does not bind a legacy key without an origin when only the address changes", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: { openaiBaseUrl: "https://old.example.com/v1" },
+    }));
+    localStorage.setItem("local:providerSecrets", JSON.stringify({
+      providerSecrets: { googleApiKey: "", openaiApiKey: "sk-legacy", openaiApiKeyOrigin: "" },
+    }));
+  })()`);
+  await open();
+  expect(await run<string>(`document.getElementById("openai-api-key").value`)).toBe("");
+  await run(`(() => {
+    const url = document.getElementById("openai-base-url");
+    url.value = "https://new.example.com/v1";
+    url.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await wait(500);
+  expect(await readSecret()).toMatchObject({ openaiApiKey: "sk-legacy", openaiApiKeyOrigin: "" });
+  await resetAll();
 });

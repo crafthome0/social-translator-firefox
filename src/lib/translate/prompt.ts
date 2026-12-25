@@ -41,6 +41,13 @@ export function parseTranslatedArray(
   }
 
   return parsed.map((item, index) => {
+    const original = originals[index] ?? "";
+    if (typeof item === "string") {
+      if (original.trim() !== "" && item.trim() === "") {
+        throw new Error("model response contained an empty translation");
+      }
+      return { translated: item, sourceLanguage: "und" };
+    }
     if (typeof item !== "object" || item === null) {
       throw new Error("model response items must be objects with translated and sourceLanguage");
     }
@@ -53,7 +60,6 @@ export function parseTranslatedArray(
     if (!LANGUAGE_TAG.test(sourceLanguage)) {
       throw new Error("model response item is missing a sourceLanguage language code");
     }
-    const original = originals[index] ?? "";
     if (original.trim() !== "" && record.translated.trim() === "") {
       throw new Error("model response contained an empty translation");
     }

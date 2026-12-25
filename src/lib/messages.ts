@@ -31,6 +31,10 @@ export interface OpenAiModelsRequest {
   kind: "openai-models";
 }
 
+export interface CodexModelsRequest {
+  kind: "codex-models";
+}
+
 export interface TranslationErrorRequest {
   kind: "translation-error";
 }
@@ -51,6 +55,7 @@ export type BackgroundRequest =
   | CodexLoginStartRequest
   | CodexLogoutRequest
   | OpenAiModelsRequest
+  | CodexModelsRequest
   | TranslationErrorRequest;
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -82,6 +87,10 @@ export function codexLogout(): Promise<void> {
 
 export function openAiModels(): Promise<OpenAiModelInfo[]> {
   return request<OpenAiModelInfo[]>({ kind: "openai-models" });
+}
+
+export function codexModels(): Promise<OpenAiModelInfo[]> {
+  return request<OpenAiModelInfo[]>({ kind: "codex-models" });
 }
 
 export function translationError(): Promise<TranslationErrorInfo | null> {

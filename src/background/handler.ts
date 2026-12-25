@@ -2,7 +2,7 @@ import { ext } from "../lib/browser";
 import type { BackgroundRequest, Reply, TranslateBatchRequest, TranslationErrorInfo } from "../lib/messages";
 import { loadSecrets, openAiKeyForBaseUrl } from "../lib/secrets";
 import { loadSettings } from "../lib/settings";
-import { translateBatch as translateViaCodex } from "../lib/translate/codex";
+import { listModels as listCodexModels, translateBatch as translateViaCodex } from "../lib/translate/codex";
 import {
   logout as codexLogout,
   startLogin as codexStartLogin,
@@ -73,6 +73,8 @@ async function dispatch(message: BackgroundRequest): Promise<unknown> {
         openAiKeyForBaseUrl(secrets, settings.openaiBaseUrl),
       );
     }
+    case "codex-models":
+      return listCodexModels();
     case "translation-error":
       return getTranslationError();
   }
@@ -97,11 +99,11 @@ async function translateWith(
   targetLanguage: string,
   sourceLanguage?: string,
 ): Promise<TranslateResult[]> {
-  await acquireTranslationSlot();
+  await acquireTranslationSlot(provider);
   try {
     return await translateInSlot(provider, texts, targetLanguage, sourceLanguage);
   } finally {
-    releaseTranslationSlot();
+    releaseTranslationSlot(provider);
   }
 }
 
@@ -189,24 +191,40 @@ function isTranslationErrorInfo(value: unknown): value is TranslationErrorInfo {
 }
 
 const MAX_CONCURRENT_TRANSLATIONS = 2;
-let activeTranslations = 0;
-const translationWaiters: (() => void)[] = [];
 
-function acquireTranslationSlot(): Promise<void> {
-  if (activeTranslations < MAX_CONCURRENT_TRANSLATIONS) {
-    activeTranslations += 1;
+interface TranslationSlots {
+  active: number;
+  waiters: (() => void)[];
+}
+
+const translationSlots = new Map<ProviderId, TranslationSlots>();
+
+function slotsFor(provider: ProviderId): TranslationSlots {
+  let slots = translationSlots.get(provider);
+  if (!slots) {
+    slots = { active: 0, waiters: [] };
+    translationSlots.set(provider, slots);
+  }
+  return slots;
+}
+
+function acquireTranslationSlot(provider: ProviderId): Promise<void> {
+  const slots = slotsFor(provider);
+  if (slots.active < MAX_CONCURRENT_TRANSLATIONS) {
+    slots.active += 1;
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
-    translationWaiters.push(resolve);
+    slots.waiters.push(resolve);
   });
 }
 
-function releaseTranslationSlot(): void {
-  const next = translationWaiters.shift();
+function releaseTranslationSlot(provider: ProviderId): void {
+  const slots = slotsFor(provider);
+  const next = slots.waiters.shift();
   // Hand the slot straight to the next waiter so the active count stays capped.
   if (next) next();
-  else activeTranslations -= 1;
+  else slots.active -= 1;
 }
 
 function parseMessage(value: unknown): BackgroundRequest | null {
@@ -217,6 +235,7 @@ function parseMessage(value: unknown): BackgroundRequest | null {
     kind === "codex-login-start" ||
     kind === "codex-logout" ||
     kind === "openai-models" ||
+    kind === "codex-models" ||
     kind === "translation-error"
   ) {
     return { kind };

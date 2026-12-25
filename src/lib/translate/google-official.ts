@@ -1,3 +1,4 @@
+import { fetchWithTimeout, isTimeoutError, TRANSLATION_TIMEOUT_MS } from "./http";
 import {
   TranslationError,
   type TranslateResult,
@@ -35,6 +36,7 @@ export async function translateBatch(
   targetLanguage: string,
   apiKey: string,
   sourceLanguage?: string,
+  timeoutMs = TRANSLATION_TIMEOUT_MS,
 ): Promise<TranslateResult[]> {
   if (texts.length === 0) return [];
   if (apiKey.length === 0) {
@@ -44,7 +46,7 @@ export async function translateBatch(
   const results: TranslateResult[] = [];
   for (let offset = 0; offset < texts.length; offset += MAX_BATCH) {
     results.push(
-      ...(await requestChunk(texts.slice(offset, offset + MAX_BATCH), targetLanguage, apiKey, sourceLanguage)),
+      ...(await requestChunk(texts.slice(offset, offset + MAX_BATCH), targetLanguage, apiKey, sourceLanguage, timeoutMs)),
     );
   }
   return results;
@@ -54,7 +56,8 @@ async function requestChunk(
   texts: readonly string[],
   targetLanguage: string,
   apiKey: string,
-  sourceLanguage?: string,
+  sourceLanguage: string | undefined,
+  timeoutMs: number,
 ): Promise<TranslateResult[]> {
   const body = new URLSearchParams();
   for (const text of texts) body.append("q", text);
@@ -65,15 +68,22 @@ async function requestChunk(
 
   let response: Response;
   try {
-    response = await fetch(`${ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
+    response = await fetchWithTimeout(
+      `${ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      },
+      timeoutMs,
+    );
   } catch (error) {
-    throw new TranslationError("network request failed", "google-official", "network", {
-      cause: error,
-    });
+    throw new TranslationError(
+      isTimeoutError(error) ? "request timed out" : "network request failed",
+      "google-official",
+      "network",
+      { cause: error },
+    );
   }
 
   const payload = (await response.json().catch(() => ({}))) as V2Response;

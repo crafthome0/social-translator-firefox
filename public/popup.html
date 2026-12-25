@@ -23,6 +23,7 @@
       button { width: 100%; padding: 7px; margin-bottom: 6px; cursor: pointer; }
       #status { margin-top: 10px; font-size: 12px; opacity: 0.75; white-space: pre-wrap; }
       #google-key-row[hidden] { display: none; }
+      #openai-model-pick-row[hidden], #codex-model-pick-row[hidden] { display: none; }
       .hint { margin: -4px 0 10px; font-size: 11px; opacity: 0.6; }
       #source-list[hidden] { display: none; }
       #source-list label { margin-bottom: 6px; }
@@ -74,7 +75,9 @@
       <legend>OpenAI 호환 API</legend>
       <label><span>기본 URL</span><input id="openai-base-url" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" /></label>
       <label><span>API 키</span><input id="openai-api-key" type="password" autocomplete="off" /></label>
-      <label><span>모델</span><input id="openai-model" type="text" list="openai-model-list" placeholder="gpt-4o-mini" autocomplete="off" /></label>
+      <label id="openai-model-pick-row" hidden><span>모델</span><select id="openai-model-pick"></select></label>
+      <label><span id="openai-model-label">모델</span><input id="openai-model" type="text" list="openai-model-list" placeholder="gpt-4o-mini" autocomplete="off" /></label>
+      <p id="openai-model-error" class="hint" role="status" hidden></p>
       <label><span>추론 강도</span><select id="openai-effort"></select></label>
       <p id="openai-effort-error" class="hint" role="alert" hidden></p>
       <datalist id="openai-model-list"></datalist>
@@ -85,7 +88,9 @@
 
     <fieldset id="codex-settings" data-provider="codex">
       <legend>ChatGPT Codex</legend>
-      <label><span>모델</span><input id="codex-model" type="text" autocomplete="off" /></label>
+      <label id="codex-model-pick-row" hidden><span>모델</span><select id="codex-model-pick"></select></label>
+      <label><span id="codex-model-label">모델</span><input id="codex-model" type="text" autocomplete="off" /></label>
+      <p id="codex-model-error" class="hint" role="status" hidden></p>
       <label><span>추론 강도</span><select id="codex-effort"></select></label>
       <p id="codex-effort-error" class="hint" role="alert" hidden></p>
       <p id="codex-status" class="hint">로그인 안 됨</p>

@@ -3,6 +3,7 @@ import { clearCache, pruneCache, readCacheStats } from "../lib/cache";
 import {
   codexLoginStart,
   codexLogout,
+  codexModels as fetchCodexModels,
   codexStatus,
   openAiModels,
   translationError,
@@ -98,12 +99,20 @@ const googleApiKey = el<HTMLInputElement>("google-api-key");
 const openaiBaseUrl = el<HTMLInputElement>("openai-base-url");
 const openaiApiKey = el<HTMLInputElement>("openai-api-key");
 const openaiModel = el<HTMLInputElement>("openai-model");
+const openaiModelPickRow = el<HTMLLabelElement>("openai-model-pick-row");
+const openaiModelPick = el<HTMLSelectElement>("openai-model-pick");
+const openaiModelLabel = el<HTMLSpanElement>("openai-model-label");
+const openaiModelError = el<HTMLParagraphElement>("openai-model-error");
 const openaiEffort = el<HTMLSelectElement>("openai-effort");
 const openaiEffortError = el<HTMLParagraphElement>("openai-effort-error");
 const openaiModelList = el<HTMLDataListElement>("openai-model-list");
 const openaiPermission = el<HTMLParagraphElement>("openai-permission");
 const openaiGrant = el<HTMLButtonElement>("openai-grant");
 const codexModel = el<HTMLInputElement>("codex-model");
+const codexModelPickRow = el<HTMLLabelElement>("codex-model-pick-row");
+const codexModelPick = el<HTMLSelectElement>("codex-model-pick");
+const codexModelLabel = el<HTMLSpanElement>("codex-model-label");
+const codexModelError = el<HTMLParagraphElement>("codex-model-error");
 const codexEffort = el<HTMLSelectElement>("codex-effort");
 const codexEffortError = el<HTMLParagraphElement>("codex-effort-error");
 const codexStatusText = el<HTMLParagraphElement>("codex-status");
@@ -138,13 +147,13 @@ for (const [code, label] of LANGUAGES) {
 
 const settings = await loadSettings();
 const secrets = await loadSecrets();
+const savedOpenAiOrigin = originOf(settings.openaiBaseUrl);
 enabled.checked = settings.enabled;
 target.value = settings.targetLanguage;
 translateMode.value = settings.translateMode;
 provider.value = settings.preferredProvider;
 googleApiKey.value = secrets.googleApiKey;
 openaiBaseUrl.value = settings.openaiBaseUrl;
-const savedOpenAiOrigin = originOf(settings.openaiBaseUrl);
 openaiApiKey.value =
   secrets.openaiApiKey && savedOpenAiOrigin !== null && secrets.openaiApiKeyOrigin === savedOpenAiOrigin
     ? secrets.openaiApiKey
@@ -163,8 +172,14 @@ showToggle.checked = settings.showToggle;
 overrideNative.checked = settings.overrideNative;
 sourceAuto.checked = settings.sourceLanguages.length === 0;
 let codexVerifyUrl = "";
+let pendingOpenAiKey = "";
 let modelsRequest = 0;
 let openaiModels: OpenAiModelInfo[] = [];
+let openaiModelsFailed = false;
+let codexModelsRequest = 0;
+let codexModels: OpenAiModelInfo[] = [];
+let codexModelsFailed = false;
+let codexWasLoggedIn = false;
 let lastError: TranslationErrorInfo | null = null;
 
 buildSourceRows();
@@ -320,10 +335,21 @@ debouncedInput(googleApiKey, () => void saveSecrets({ googleApiKey: googleApiKey
 debouncedInput(openaiApiKey, () => {
   void (async () => {
     const key = openaiApiKey.value.trim();
-    await saveSecrets({
-      openaiApiKey: key,
-      openaiApiKeyOrigin: key ? (originOf(openaiBaseUrl.value) ?? "") : "",
-    });
+    if (!key) {
+      pendingOpenAiKey = "";
+      await saveSecrets({ openaiApiKey: "", openaiApiKeyOrigin: "" });
+    } else {
+      const stored = await loadSecrets();
+      const origin = originOf(openaiBaseUrl.value);
+      // A key already bound to another origin keeps that binding; only a new or
+      // unbound key is tied to the address currently in the field.
+      const binding =
+        stored.openaiApiKey === key && stored.openaiApiKeyOrigin !== ""
+          ? stored.openaiApiKeyOrigin
+          : (origin ?? "");
+      pendingOpenAiKey = binding === "" ? key : "";
+      await saveSecrets({ openaiApiKey: key, openaiApiKeyOrigin: binding });
+    }
     await refreshOpenAiModels();
   })();
 });
@@ -331,11 +357,20 @@ debouncedInput(openaiBaseUrl, () => {
   void (async () => {
     const baseUrl = openaiBaseUrl.value.trim();
     await persist({ openaiBaseUrl: baseUrl });
-    const origin = originOf(baseUrl) ?? "";
+    const origin = originOf(baseUrl);
     const stored = await loadSecrets();
-    if (stored.openaiApiKey && stored.openaiApiKeyOrigin !== origin) {
-      await saveSecrets({ openaiApiKey: "", openaiApiKeyOrigin: "" });
-      openaiApiKey.value = "";
+    if (
+      origin &&
+      stored.openaiApiKey &&
+      stored.openaiApiKeyOrigin === "" &&
+      stored.openaiApiKey === pendingOpenAiKey
+    ) {
+      await saveSecrets({ openaiApiKeyOrigin: origin });
+      pendingOpenAiKey = "";
+    }
+    const latest = await loadSecrets();
+    if (!openaiApiKey.value && origin && latest.openaiApiKey && latest.openaiApiKeyOrigin === origin) {
+      openaiApiKey.value = latest.openaiApiKey;
     }
     await refreshOpenAiPermission();
     await refreshOpenAiModels();
@@ -344,9 +379,27 @@ debouncedInput(openaiBaseUrl, () => {
 openaiBaseUrl.addEventListener("input", renderTranslationErrors);
 openaiModel.addEventListener("input", () => {
   syncOpenAiEffortOptions();
+  renderOpenAiModelPick();
+});
+openaiModelPick.addEventListener("change", () => {
+  if (!openaiModelPick.value) return;
+  openaiModel.value = openaiModelPick.value;
+  void persist({ openaiModel: openaiModel.value.trim() });
+  syncOpenAiEffortOptions();
+  renderOpenAiModelPick();
 });
 debouncedInput(openaiModel, () => void persist({ openaiModel: openaiModel.value.trim() }));
-codexModel.addEventListener("input", renderTranslationErrors);
+codexModel.addEventListener("input", () => {
+  renderTranslationErrors();
+  renderCodexModelPick();
+});
+codexModelPick.addEventListener("change", () => {
+  if (!codexModelPick.value) return;
+  codexModel.value = codexModelPick.value;
+  void persist({ codexModel: codexModel.value.trim() });
+  renderTranslationErrors();
+  renderCodexModelPick();
+});
 debouncedInput(codexModel, () => void persist({ codexModel: codexModel.value.trim() }));
 
 openaiEffort.addEventListener("change", () => {
@@ -425,6 +478,16 @@ codexOpen.addEventListener("click", () => {
 });
 
 function renderCodex(current: CodexStatus): void {
+  if (current.loggedIn && !codexWasLoggedIn) {
+    codexWasLoggedIn = true;
+    void refreshCodexModels();
+  } else if (!current.loggedIn && codexWasLoggedIn) {
+    codexWasLoggedIn = false;
+    codexModelsRequest += 1;
+    codexModels = [];
+    codexModelsFailed = false;
+    renderCodexModelPick();
+  }
   const pending = current.pending;
   if (current.loggedIn) {
     codexStatusText.textContent = current.email ? `로그인됨 (${current.email})` : "로그인됨";
@@ -536,6 +599,16 @@ function syncOpenAiEffortOptions(): void {
   renderTranslationErrors();
 }
 
+function codexSupportedEfforts(): ReasoningEffort[] | undefined {
+  return codexModels.find((model) => model.id === codexModel.value.trim())?.supportedEfforts;
+}
+
+function syncCodexEffortOptions(): void {
+  const current: EffortSetting = isReasoningEffort(codexEffort.value) ? codexEffort.value : "";
+  fillEffortSelect(codexEffort, codexSupportedEfforts() ?? REASONING_EFFORTS, current);
+  renderTranslationErrors();
+}
+
 function showEffortError(node: HTMLParagraphElement, message: string): void {
   node.textContent = message;
   node.hidden = false;
@@ -565,10 +638,14 @@ function renderTranslationErrors(): void {
   }
 
   const codexEffortValue: EffortSetting = isReasoningEffort(codexEffort.value) ? codexEffort.value : "";
-  if (
+  const codexModelValue = codexModel.value.trim();
+  const codexSupported = codexSupportedEfforts();
+  if (codexEffortValue && codexSupported && !codexSupported.includes(codexEffortValue)) {
+    showEffortError(codexEffortError, `지원하지 않는 추론 강도: ${codexEffortValue}`);
+  } else if (
     lastError &&
     lastError.provider === "codex" &&
-    lastError.model === codexModel.value.trim() &&
+    lastError.model === codexModelValue &&
     lastError.effort === codexEffortValue
   ) {
     showEffortError(codexEffortError, lastError.message);
@@ -590,7 +667,9 @@ async function refreshOpenAiModels(): Promise<void> {
   const requestId = ++modelsRequest;
   if (!originOf(openaiBaseUrl.value)) {
     openaiModels = [];
+    openaiModelsFailed = false;
     openaiModelList.replaceChildren();
+    renderOpenAiModelPick();
     syncOpenAiEffortOptions();
     return;
   }
@@ -600,13 +679,16 @@ async function refreshOpenAiModels(): Promise<void> {
   } catch {
     if (requestId === modelsRequest) {
       openaiModels = [];
+      openaiModelsFailed = true;
       openaiModelList.replaceChildren();
+      renderOpenAiModelPick();
       syncOpenAiEffortOptions();
     }
     return;
   }
   if (requestId !== modelsRequest) return;
   openaiModels = models;
+  openaiModelsFailed = false;
   openaiModelList.replaceChildren(
     ...models.map((model) => {
       const option = document.createElement("option");
@@ -614,7 +696,79 @@ async function refreshOpenAiModels(): Promise<void> {
       return option;
     }),
   );
+  renderOpenAiModelPick();
   syncOpenAiEffortOptions();
+}
+
+function renderModelPick(
+  pick: HTMLSelectElement,
+  row: HTMLLabelElement,
+  label: HTMLSpanElement,
+  error: HTMLParagraphElement,
+  models: OpenAiModelInfo[],
+  current: string,
+  failed: boolean,
+): void {
+  const ids = models.map((model) => model.id);
+  const options = current && !ids.includes(current) ? [current, ...ids] : ids;
+  if (!current && ids.length > 0) options.unshift("");
+  pick.replaceChildren(
+    ...options.map((id) => {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = id;
+      return option;
+    }),
+  );
+  pick.value = options.includes(current) ? current : "";
+  const hasList = models.length > 0;
+  row.hidden = !hasList;
+  label.textContent = hasList ? "직접 입력" : "모델";
+  error.textContent = failed ? "모델 목록을 불러오지 못했어요" : "";
+  error.hidden = !failed;
+}
+
+function renderOpenAiModelPick(): void {
+  renderModelPick(
+    openaiModelPick,
+    openaiModelPickRow,
+    openaiModelLabel,
+    openaiModelError,
+    openaiModels,
+    openaiModel.value.trim(),
+    openaiModelsFailed,
+  );
+}
+
+function renderCodexModelPick(): void {
+  renderModelPick(
+    codexModelPick,
+    codexModelPickRow,
+    codexModelLabel,
+    codexModelError,
+    codexModels,
+    codexModel.value.trim(),
+    codexModelsFailed,
+  );
+  syncCodexEffortOptions();
+}
+
+async function refreshCodexModels(): Promise<void> {
+  const requestId = ++codexModelsRequest;
+  let models: OpenAiModelInfo[];
+  try {
+    models = await fetchCodexModels();
+  } catch {
+    if (requestId !== codexModelsRequest) return;
+    codexModels = [];
+    codexModelsFailed = true;
+    renderCodexModelPick();
+    return;
+  }
+  if (requestId !== codexModelsRequest) return;
+  codexModels = models;
+  codexModelsFailed = false;
+  renderCodexModelPick();
 }
 
 /** Open tabs drop their in-memory copy through the storage.onChanged contract. */

@@ -6,7 +6,14 @@ import {
   type EffortSetting,
   type ReasoningEffort,
 } from "./effort";
-import { readErrorDetail } from "./http";
+import {
+  fetchWithTimeout,
+  isTimeoutError,
+  MODELS_TIMEOUT_MS,
+  readErrorDetail,
+  TRANSLATION_TIMEOUT_MS,
+  withTimeout,
+} from "./http";
 import { parseTranslatedArray, translationSystemPrompt } from "./prompt";
 import { TranslationError, type TranslateResult } from "./types";
 
@@ -33,6 +40,7 @@ export async function translateBatch(
   targetLanguage: string,
   config: OpenAiCompatibleConfig,
   sourceLanguage?: string,
+  timeoutMs = TRANSLATION_TIMEOUT_MS,
 ): Promise<TranslateResult[]> {
   if (texts.length === 0) return [];
   if (!config.model.trim()) {
@@ -66,46 +74,60 @@ export async function translateBatch(
   };
   if (reasoningEffort) payload.reasoning_effort = reasoningEffort;
 
-  let response: Response;
+  const explicitSource = sourceLanguage && sourceLanguage !== "auto" ? sourceLanguage : null;
   try {
-    response = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload),
+    return await withTimeout(timeoutMs, async (signal) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+        signal,
+      });
+      if (!response.ok) throw await statusError(response);
+
+      const body: unknown = await response.json().catch((error: unknown) => {
+        if (signal.aborted || isTimeoutError(error)) throw error;
+        return null;
+      });
+      const content = readContent(body);
+      if (content === null) {
+        throw new TranslationError("unexpected response shape", "openai-compatible", "unknown");
+      }
+
+      let items: ReturnType<typeof parseTranslatedArray>;
+      try {
+        items = parseTranslatedArray(content, texts);
+      } catch (error) {
+        throw new TranslationError(
+          error instanceof Error ? error.message : "unexpected response shape",
+          "openai-compatible",
+          "unknown",
+        );
+      }
+
+      return items.map((item) => ({
+        translated: item.translated,
+        sourceLanguage: explicitSource ?? item.sourceLanguage,
+        provider: "openai-compatible" as const,
+      }));
     });
   } catch (error) {
-    throw new TranslationError("network request failed", "openai-compatible", "network", { cause: error });
-  }
-
-  if (!response.ok) throw await statusError(response);
-
-  const body: unknown = await response.json().catch(() => null);
-  const content = readContent(body);
-  if (content === null) {
-    throw new TranslationError("unexpected response shape", "openai-compatible", "unknown");
-  }
-
-  let items: ReturnType<typeof parseTranslatedArray>;
-  try {
-    items = parseTranslatedArray(content, texts);
-  } catch (error) {
+    if (error instanceof TranslationError) throw error;
     throw new TranslationError(
-      error instanceof Error ? error.message : "unexpected response shape",
+      isTimeoutError(error) ? "request timed out" : "network request failed",
       "openai-compatible",
-      "unknown",
+      "network",
+      { cause: error },
     );
   }
-
-  const explicitSource = sourceLanguage && sourceLanguage !== "auto" ? sourceLanguage : null;
-  return items.map((item) => ({
-    translated: item.translated,
-    sourceLanguage: explicitSource ?? item.sourceLanguage,
-    provider: "openai-compatible" as const,
-  }));
 }
 
 /** Lists the models the server advertises at GET {baseURL}/models. */
-export async function listModels(baseUrl: string, apiKey: string): Promise<OpenAiModelInfo[]> {
+export async function listModels(
+  baseUrl: string,
+  apiKey: string,
+  timeoutMs = MODELS_TIMEOUT_MS,
+): Promise<OpenAiModelInfo[]> {
   const url = modelsUrl(baseUrl);
   const pattern = originPattern(baseUrl);
   if (!pattern) {
@@ -124,9 +146,14 @@ export async function listModels(baseUrl: string, apiKey: string): Promise<OpenA
 
   let response: Response;
   try {
-    response = await fetch(url, { method: "GET", headers });
+    response = await fetchWithTimeout(url, { method: "GET", headers }, timeoutMs);
   } catch (error) {
-    throw new TranslationError("network request failed", "openai-compatible", "network", { cause: error });
+    throw new TranslationError(
+      isTimeoutError(error) ? "request timed out" : "network request failed",
+      "openai-compatible",
+      "network",
+      { cause: error },
+    );
   }
 
   if (!response.ok) throw await statusError(response);

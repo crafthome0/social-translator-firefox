@@ -363,7 +363,15 @@ describe("prompt parsing", () => {
     expect(parseTranslatedArray(`\`\`\`json\n${reply(["a"], ["en"])}\n\`\`\``, ["x"])).toEqual([
       { translated: "a", sourceLanguage: "en" },
     ]);
-    expect(() => parseTranslatedArray('["a","b"]', ["x", "y"])).toThrow();
+    expect(parseTranslatedArray('["a","b"]', ["x", "y"])).toEqual([
+      { translated: "a", sourceLanguage: "und" },
+      { translated: "b", sourceLanguage: "und" },
+    ]);
+    expect(parseTranslatedArray(JSON.stringify(["a", { translated: "b", sourceLanguage: "ja" }]), ["x", "y"])).toEqual([
+      { translated: "a", sourceLanguage: "und" },
+      { translated: "b", sourceLanguage: "ja" },
+    ]);
+    expect(() => parseTranslatedArray('["a", 1]', ["x", "y"])).toThrow();
     expect(() => parseTranslatedArray(reply(["a"], ["en"]), ["x", "y"])).toThrow();
     expect(() => parseTranslatedArray(JSON.stringify([{ translated: "a" }]), ["x"])).toThrow();
     expect(() => parseTranslatedArray(JSON.stringify([{ translated: "a", sourceLanguage: "" }]), ["x"])).toThrow();
@@ -377,6 +385,10 @@ describe("prompt parsing", () => {
     expect(() => parseTranslatedArray(reply(["   "], ["en"]), ["Hello"])).toThrow();
     expect(parseTranslatedArray(reply([""], ["en"]), ["   "])).toEqual([
       { translated: "", sourceLanguage: "en" },
+    ]);
+    expect(() => parseTranslatedArray('[""]', ["Hello"])).toThrow();
+    expect(parseTranslatedArray('[""]', ["   "])).toEqual([
+      { translated: "", sourceLanguage: "und" },
     ]);
   });
 
