@@ -2,18 +2,18 @@
   "manifest_version": 3,
   "name": "Social Translator",
   "version": "0.1.0",
-  "description": "Inline translation for Discord and X in Firefox, using Google Translate.",
+  "description": "Inline translation for social, mail, and document sites using Google, OpenAI-compatible, or ChatGPT Codex.",
   "permissions": [
-    "storage",
-    "tabs"
+    "storage"
   ],
   "host_permissions": [
     "https://translate-pa.googleapis.com/*",
     "https://translation.googleapis.com/*"
   ],
-  "background": {
-    "scripts": ["background.js"]
-  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "action": {
     "default_title": "Social Translator",
     "default_popup": "popup.html"
@@ -52,14 +52,5 @@
       ],
       "run_at": "document_idle"
     }
-  ],
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "social-translator@crafthome0.github.io",
-      "strict_min_version": "140.0",
-      "data_collection_permissions": {
-        "required": ["personalCommunications", "websiteContent", "authenticationInfo"]
-      }
-    }
-  }
+  ]
 }

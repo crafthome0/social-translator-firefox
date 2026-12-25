@@ -1,5 +1,11 @@
+import { ext } from "../lib/browser";
 import { clearCache, pruneCache, readCacheStats } from "../lib/cache";
+import { codexLoginStart, codexLogout, codexStatus } from "../lib/messages";
+import { loadSecrets, saveSecrets } from "../lib/secrets";
 import { loadSettings, saveSettings, type Settings } from "../lib/settings";
+import { SITES, SITE_MATCHES } from "../lib/sites";
+import { CODEX_ORIGINS, type CodexStatus } from "../lib/translate/codex-auth";
+import { originPattern } from "../lib/translate/endpoint";
 import type { ProviderId } from "../lib/translate/types";
 
 /** Languages offered by the translation settings popup. */
@@ -25,8 +31,18 @@ function el<T extends HTMLElement>(id: string): T {
 const enabled = el<HTMLInputElement>("enabled");
 const target = el<HTMLSelectElement>("target");
 const provider = el<HTMLSelectElement>("provider");
-const apiKeyRow = el<HTMLLabelElement>("api-key-row");
-const apiKey = el<HTMLInputElement>("api-key");
+const googleApiKey = el<HTMLInputElement>("google-api-key");
+const openaiBaseUrl = el<HTMLInputElement>("openai-base-url");
+const openaiApiKey = el<HTMLInputElement>("openai-api-key");
+const openaiModel = el<HTMLInputElement>("openai-model");
+const openaiPermission = el<HTMLSpanElement>("openai-permission");
+const openaiGrant = el<HTMLButtonElement>("openai-grant");
+const codexModel = el<HTMLInputElement>("codex-model");
+const codexStatusText = el<HTMLSpanElement>("codex-status");
+const codexLogin = el<HTMLButtonElement>("codex-login");
+const codexLogoutButton = el<HTMLButtonElement>("codex-logout");
+const codexPending = el<HTMLParagraphElement>("codex-pending");
+const codexOpen = el<HTMLButtonElement>("codex-open");
 const kindPosts = el<HTMLInputElement>("kind-posts");
 const kindBios = el<HTMLInputElement>("kind-bios");
 const kindNames = el<HTMLInputElement>("kind-names");
@@ -37,8 +53,7 @@ const showToggle = el<HTMLInputElement>("show-toggle");
 const overrideNative = el<HTMLInputElement>("override-native");
 const sourceAuto = el<HTMLInputElement>("source-auto");
 const sourceList = el<HTMLDivElement>("source-list");
-const siteDiscord = el<HTMLInputElement>("site-discord");
-const siteX = el<HTMLInputElement>("site-x");
+const siteList = el<HTMLDivElement>("site-list");
 const clearCacheButton = el<HTMLButtonElement>("clear-cache");
 const pruneCacheButton = el<HTMLButtonElement>("prune-cache");
 const cacheInfo = el<HTMLParagraphElement>("cache-info");
@@ -52,10 +67,15 @@ for (const [code, label] of LANGUAGES) {
 }
 
 const settings = await loadSettings();
+const secrets = await loadSecrets();
 enabled.checked = settings.enabled;
 target.value = settings.targetLanguage;
 provider.value = settings.preferredProvider;
-apiKey.value = settings.googleApiKey;
+googleApiKey.value = secrets.googleApiKey;
+openaiApiKey.value = secrets.openaiApiKey;
+openaiBaseUrl.value = settings.openaiBaseUrl;
+openaiModel.value = settings.openaiModel;
+codexModel.value = settings.codexModel;
 kindPosts.checked = settings.kinds.posts;
 kindBios.checked = settings.kinds.bios;
 kindNames.checked = settings.kinds.names;
@@ -64,10 +84,11 @@ kindHashtags.checked = settings.kinds.hashtags;
 kindCode.checked = settings.kinds.codeBlocks;
 showToggle.checked = settings.showToggle;
 overrideNative.checked = settings.overrideNative;
-siteDiscord.checked = settings.perSite.discord;
-siteX.checked = settings.perSite.x;
 sourceAuto.checked = settings.sourceLanguages.length === 0;
+let codexVerifyUrl = "";
+
 buildSourceRows();
+buildSiteRows();
 syncSourceUi();
 syncProviderUi();
 
@@ -110,6 +131,26 @@ function buildSourceRows(): void {
   }
 }
 
+function buildSiteRows(): void {
+  for (const site of SITES) {
+    const row = document.createElement("label");
+    const name = document.createElement("span");
+    name.textContent = site.label;
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.dataset.site = site.id;
+    box.checked = settings.perSite[site.id];
+    box.addEventListener("change", () => {
+      void (async () => {
+        const current = await loadSettings();
+        await saveSettings({ perSite: { ...current.perSite, [site.id]: box.checked } });
+      })();
+    });
+    row.append(name, box);
+    siteList.append(row);
+  }
+}
+
 function persistSources(): void {
   const languages: string[] = [];
   for (const box of sourceList.querySelectorAll<HTMLInputElement>("input[data-lang]")) {
@@ -139,6 +180,14 @@ async function persist(patch: Partial<Settings>): Promise<void> {
   await saveSettings(patch);
 }
 
+function debouncedInput(input: HTMLInputElement, run: () => void): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 400);
+  });
+}
+
 enabled.addEventListener("change", () => void persist({ enabled: enabled.checked }));
 target.addEventListener("change", () => {
   void persist({ targetLanguage: target.value, skipLanguages: [target.value] });
@@ -148,14 +197,123 @@ provider.addEventListener("change", () => {
   syncProviderUi();
 });
 
-// Debounced so a key is not written to storage on every keystroke.
-let keyTimer: ReturnType<typeof setTimeout> | undefined;
-apiKey.addEventListener("input", () => {
-  clearTimeout(keyTimer);
-  keyTimer = setTimeout(() => {
-    void persist({ googleApiKey: apiKey.value.trim() });
-  }, 400);
+// Keys are stored in storage.local via secrets.ts, never in sync settings.
+debouncedInput(googleApiKey, () => void saveSecrets({ googleApiKey: googleApiKey.value.trim() }));
+debouncedInput(openaiApiKey, () => void saveSecrets({ openaiApiKey: openaiApiKey.value.trim() }));
+debouncedInput(openaiBaseUrl, () => {
+  void persist({ openaiBaseUrl: openaiBaseUrl.value.trim() });
+  void refreshOpenAiPermission();
 });
+debouncedInput(openaiModel, () => void persist({ openaiModel: openaiModel.value.trim() }));
+debouncedInput(codexModel, () => void persist({ codexModel: codexModel.value.trim() }));
+
+openaiGrant.addEventListener("click", () => {
+  const pattern = originPattern(openaiBaseUrl.value);
+  if (!pattern) return;
+  void (async () => {
+    let granted = false;
+    try {
+      granted = await ext().permissions.request({ origins: [pattern] });
+    } catch {
+      granted = false;
+    }
+    openaiPermission.textContent = granted ? "허용됨" : "허용 필요";
+    if (granted) await persist({ openaiBaseUrl: openaiBaseUrl.value.trim() });
+  })();
+});
+
+async function refreshOpenAiPermission(): Promise<void> {
+  const pattern = originPattern(openaiBaseUrl.value);
+  if (!pattern) {
+    openaiPermission.textContent = "";
+    openaiGrant.disabled = true;
+    return;
+  }
+  openaiGrant.disabled = false;
+  const granted = await ext()
+    .permissions.contains({ origins: [pattern] })
+    .catch(() => false);
+  openaiPermission.textContent = granted ? "허용됨" : "허용 필요";
+}
+
+codexLogin.addEventListener("click", () => {
+  void (async () => {
+    let granted = false;
+    try {
+      granted = await ext().permissions.request({ origins: [...CODEX_ORIGINS] });
+    } catch {
+      granted = false;
+    }
+    if (!granted) {
+      codexStatusText.textContent = "허용 필요";
+      return;
+    }
+    try {
+      await codexLoginStart();
+      await refreshCodexStatus();
+    } catch {
+      codexStatusText.textContent = "로그인 실패";
+    }
+  })();
+});
+
+codexLogoutButton.addEventListener("click", () => {
+  void (async () => {
+    await codexLogout();
+    await refreshCodexStatus();
+  })();
+});
+
+codexOpen.addEventListener("click", () => {
+  if (codexVerifyUrl) void ext().tabs.create({ url: codexVerifyUrl });
+});
+
+function renderCodex(current: CodexStatus): void {
+  const pending = current.pending;
+  if (current.loggedIn) {
+    codexStatusText.textContent = current.email ? `로그인됨 (${current.email})` : "로그인됨";
+    codexLogin.hidden = true;
+    codexLogoutButton.hidden = false;
+    codexPending.hidden = true;
+    codexOpen.hidden = true;
+    return;
+  }
+  codexLogoutButton.hidden = pending === undefined;
+  if (pending && pending.error) {
+    codexStatusText.textContent = "로그인 실패";
+    codexPending.textContent = pending.error;
+    codexPending.hidden = false;
+    codexLogin.hidden = false;
+    codexOpen.hidden = true;
+    return;
+  }
+  if (pending) {
+    codexStatusText.textContent = "로그인 대기 중";
+    codexPending.textContent = `코드: ${pending.userCode}`;
+    codexPending.hidden = false;
+    codexLogin.hidden = true;
+    codexOpen.hidden = false;
+    codexVerifyUrl = pending.verificationUrl;
+    return;
+  }
+  codexStatusText.textContent = "로그인 안 됨";
+  codexLogin.hidden = false;
+  codexLogoutButton.hidden = true;
+  codexPending.hidden = true;
+  codexOpen.hidden = true;
+}
+
+async function refreshCodexStatus(): Promise<void> {
+  try {
+    renderCodex(await codexStatus());
+  } catch {
+    // Background unavailable; leave the last rendered state.
+  }
+}
+
+setInterval(() => {
+  if (!el<HTMLFieldSetElement>("codex-settings").hidden) void refreshCodexStatus();
+}, 1500);
 
 const persistKinds = (): void => {
   void persist({
@@ -178,16 +336,13 @@ overrideNative.addEventListener(
   () => void persist({ overrideNative: overrideNative.checked }),
 );
 
-/** The API key field only applies to Google Cloud Translation. */
 function syncProviderUi(): void {
-  apiKeyRow.hidden = provider.value !== "google-official";
+  for (const node of document.querySelectorAll<HTMLElement>("[data-provider]")) {
+    node.hidden = node.dataset.provider !== provider.value;
+  }
+  if (provider.value === "openai-compatible") void refreshOpenAiPermission();
+  if (provider.value === "codex") void refreshCodexStatus();
 }
-async function persistSite(id: "discord" | "x", value: boolean): Promise<void> {
-  const current = await loadSettings();
-  await saveSettings({ perSite: { ...current.perSite, [id]: value } });
-}
-siteDiscord.addEventListener("change", () => void persistSite("discord", siteDiscord.checked));
-siteX.addEventListener("change", () => void persistSite("x", siteX.checked));
 
 /**
  * Clearing only empties storage; open tabs keep their in-memory copy and the text
@@ -227,8 +382,10 @@ async function withCacheButtons(work: () => Promise<void>): Promise<void> {
 }
 
 async function reloadTranslatedTabs(): Promise<number> {
-  const tabs = await browser.tabs.query({ url: ["https://x.com/*", "https://discord.com/*"] });
-  await Promise.all(tabs.map((tab) => (tab.id === undefined ? undefined : browser.tabs.reload(tab.id))));
+  const tabs = await ext().tabs.query({ url: [...SITE_MATCHES] });
+  await Promise.all(
+    tabs.map((tab) => (tab.id === undefined ? undefined : ext().tabs.reload(tab.id))),
+  );
   return tabs.length;
 }
 

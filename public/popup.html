@@ -6,7 +6,7 @@
     <style>
       :root { color-scheme: light dark; }
       body {
-        width: 300px;
+        width: 320px;
         margin: 0;
         padding: 14px;
         font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -17,12 +17,14 @@
       fieldset { margin: 0 0 12px; padding: 8px 10px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 6px; }
       legend { padding: 0 4px; opacity: 0.7; }
       button { width: 100%; padding: 7px; margin-bottom: 6px; cursor: pointer; }
+      button.small { width: auto; margin: 0; padding: 4px 8px; }
       #status { margin-top: 10px; font-size: 12px; opacity: 0.75; white-space: pre-wrap; }
-      #api-key-row[hidden] { display: none; }
+      [hidden] { display: none !important; }
       .hint { margin: -4px 0 10px; font-size: 11px; opacity: 0.6; }
-      #source-list[hidden] { display: none; }
+      .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
       #source-list label { margin-bottom: 6px; }
       #source-list select { flex: 0 0 108px; }
+      #site-list label { margin-bottom: 6px; }
       .lang-row { display: flex; align-items: center; gap: 6px; }
       .lang-row input[type="checkbox"] { margin: 0; }
       .lang-row span { flex: 1; }
@@ -43,13 +45,41 @@
       <select id="provider">
         <option value="google-free">Google 웹 번역 (키 불필요)</option>
         <option value="google-official">Google Cloud Translation (API 키)</option>
+        <option value="openai-compatible">OpenAI 호환 API</option>
+        <option value="codex">ChatGPT Codex (OAuth)</option>
       </select>
     </label>
 
-    <label id="api-key-row">
+    <label id="google-key-row" data-provider="google-official">
       <span>API 키</span>
-      <input id="api-key" type="password" placeholder="Cloud Translation v2 키" autocomplete="off" />
+      <input id="google-api-key" type="password" placeholder="Cloud Translation v2 키" autocomplete="off" />
     </label>
+
+    <fieldset id="openai-settings" data-provider="openai-compatible">
+      <legend>OpenAI 호환 API</legend>
+      <label><span>기본 URL</span><input id="openai-base-url" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" /></label>
+      <label><span>API 키</span><input id="openai-api-key" type="password" autocomplete="off" /></label>
+      <label><span>모델</span><input id="openai-model" type="text" placeholder="gpt-4o-mini" autocomplete="off" /></label>
+      <div class="row">
+        <span id="openai-permission"></span>
+        <button id="openai-grant" type="button" class="small">주소 접근 허용</button>
+      </div>
+      <p class="hint">http:// 주소는 API 키가 암호화되지 않은 채 전송됩니다.</p>
+    </fieldset>
+
+    <fieldset id="codex-settings" data-provider="codex">
+      <legend>ChatGPT Codex</legend>
+      <label><span>모델</span><input id="codex-model" type="text" autocomplete="off" /></label>
+      <div class="row">
+        <span id="codex-status">로그인 안 됨</span>
+        <span>
+          <button id="codex-login" type="button" class="small">로그인</button>
+          <button id="codex-logout" type="button" class="small" hidden>로그아웃</button>
+        </span>
+      </div>
+      <p id="codex-pending" class="hint" hidden></p>
+      <button id="codex-open" type="button" hidden>인증 페이지 열기</button>
+    </fieldset>
 
     <fieldset>
       <legend>번역 범위</legend>
@@ -75,8 +105,7 @@
 
     <fieldset>
       <legend>사이트</legend>
-      <label><span>Discord</span><input id="site-discord" type="checkbox" /></label>
-      <label><span>X</span><input id="site-x" type="checkbox" /></label>
+      <div id="site-list"></div>
     </fieldset>
 
     <button id="prune-cache" type="button">캐시 정리 (만료 · 1회성)</button>

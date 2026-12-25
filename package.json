@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Firefox extension for inline translation on Discord and X using Google Translate.",
+  "description": "Browser extension for inline translation on social, mail, and document sites using Google, OpenAI-compatible, or ChatGPT Codex.",
   "scripts": {
     "build": "bun run scripts/build.ts",
     "dev": "bun run scripts/build.ts --watch",
     "typecheck": "tsc --noEmit",
+    "test": "bun test",
     "check-build": "node scripts/check-build.mjs"
   },
   "devDependencies": {

@@ -1,3 +1,5 @@
+import { ext } from "./browser";
+import { isAllowedCacheProvider, scopeProvider } from "./translate/scope";
 import type { LanguageTag } from "./translate/types";
 
 /**
@@ -46,17 +48,16 @@ let dirty = false;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
- * Keyed by provider as well as target language: the engines word things
- * differently, so a cached Google Web string must not be served after the user
- * switches to the on-device model. Switching engines should change what you see.
+ * Keyed by engine and model as well as target language: the engines word things
+ * differently, so switching engine or model must change what you see.
  */
 function cacheKey(text: string, targetLanguage: LanguageTag, provider: string): string {
-  return `${provider}\u0000${targetLanguage}\u0000${text}`;
+  return `${scopeProvider(provider)}\u0000${targetLanguage}\u0000${text}`;
 }
 
 async function load(): Promise<Store> {
   if (memory) return memory;
-  loading ??= browser.storage.local.get(KEY).then((stored) => {
+  loading ??= ext().storage.local.get(KEY).then((stored) => {
     const value: unknown = stored[KEY];
     memory = isStore(value) ? value : {};
     return memory;
@@ -74,6 +75,7 @@ export function getCached(
   targetLanguage: LanguageTag,
   provider: string,
 ): string | undefined {
+  if (!isAllowedCacheProvider(provider)) return undefined;
   const entry = memory?.[cacheKey(text, targetLanguage, provider)];
   if (!entry) return undefined;
   if (isExpired(entry)) return undefined;
@@ -114,12 +116,12 @@ export async function clearCache(): Promise<void> {
   dirty = false;
   memory = {};
   loading = null;
-  await browser.storage.local.remove(KEY);
+  await ext().storage.local.remove(KEY);
 }
 
 /** Current cache occupancy, for the settings UI. */
 export async function readCacheStats(): Promise<CacheStats> {
-  const stored = await browser.storage.local.get(KEY);
+  const stored = await ext().storage.local.get(KEY);
   const value: unknown = stored[KEY];
   const store: Store = isStore(value) ? value : {};
   const entries = Object.entries(store);
@@ -143,7 +145,7 @@ export async function pruneCache(): Promise<number> {
   const before = Object.keys(store).length;
   const next = evict(store);
   dirty = false;
-  await browser.storage.local.set({ [KEY]: next });
+  await ext().storage.local.set({ [KEY]: next });
   return before - Object.keys(next).length;
 }
 
@@ -158,7 +160,7 @@ async function flush(): Promise<void> {
   const store = memory;
   if (!store || !dirty) return;
   dirty = false;
-  await browser.storage.local.set({ [KEY]: evict(store) });
+  await ext().storage.local.set({ [KEY]: evict(store) });
 }
 
 /**

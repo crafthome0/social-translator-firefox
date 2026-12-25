@@ -1,42 +1,21 @@
-import { translateBatch as translateViaGoogleFree } from "../lib/translate/google-free";
-import { translateBatch as translateViaGoogleOfficial } from "../lib/translate/google-official";
-import type { TranslateResult } from "../lib/translate/types";
-import type { Reply, TranslateBatchRequest } from "../lib/messages";
+import { ext } from "../lib/browser";
+import type { Reply } from "../lib/messages";
+import { resumePendingLogin } from "../lib/translate/codex-auth";
+import { handleMessage, type Sender } from "./handler";
 
-/** The background page owns translation requests and the required host permissions. */
-browser.runtime.onMessage.addListener((raw: unknown) => {
-  const message = parseMessage(raw);
-  if (!message) return false;
-  return translate(message).then(
-    (value): Reply<TranslateResult[]> => ({ ok: true, value }),
-    (error: unknown): Reply<TranslateResult[]> => ({ ok: false, error: describe(error) }),
-  );
-});
+/**
+ * Background entry for both browsers. The listener uses the callback +
+ * `return true` form so it works in Firefox's background page and in Chrome's
+ * MV3 service worker; the bundle is a classic script (IIFE) in both builds.
+ */
+type Listener = (
+  raw: unknown,
+  sender: Sender,
+  sendResponse: (reply: Reply<unknown>) => void,
+) => boolean;
 
-async function translate(request: TranslateBatchRequest): Promise<TranslateResult[]> {
-  const { texts, targetLanguage, sourceLanguage, preferredProvider, googleApiKey } = request;
-  if (preferredProvider === "google-official" && googleApiKey) {
-    try {
-      return await translateViaGoogleOfficial(texts, targetLanguage, googleApiKey, sourceLanguage);
-    } catch {
-      // Invalid keys or exhausted quota fall back to the keyless endpoint.
-    }
-  }
-  return translateViaGoogleFree(texts, targetLanguage, sourceLanguage ?? "auto");
-}
+const runtime = ext().runtime;
+(runtime.onMessage as unknown as { addListener(listener: Listener): void }).addListener(handleMessage);
 
-function parseMessage(value: unknown): TranslateBatchRequest | null {
-  if (typeof value !== "object" || value === null) return null;
-  const message = value as Partial<TranslateBatchRequest>;
-  return message.kind === "translate-batch" &&
-    Array.isArray(message.texts) &&
-    message.texts.every((text) => typeof text === "string") &&
-    typeof message.targetLanguage === "string" &&
-    (message.preferredProvider === "google-free" || message.preferredProvider === "google-official")
-    ? message as TranslateBatchRequest
-    : null;
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-}
+// A service worker can be restarted mid-login; pick up any stored pending login.
+void resumePendingLogin().catch(() => {});

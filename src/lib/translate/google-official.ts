@@ -84,20 +84,25 @@ async function requestChunk(
     // a disabled API, and an exhausted quota — all things the user must fix.
     const reason = response.status === 403 || response.status === 401 || response.status === 400
       ? "auth"
-      : "network";
+      : response.status === 429
+        ? "rate-limit"
+        : "network";
     throw new TranslationError(message, "google-official", reason);
   }
 
   const translations = payload.data?.translations;
-  if (!Array.isArray(translations)) {
+  if (!Array.isArray(translations) || translations.length !== texts.length) {
     throw new TranslationError("unexpected response shape", "google-official", "unknown");
   }
 
-  return texts.map((original, index) => {
+  return texts.map((_original, index) => {
     const entry = translations[index];
+    if (!entry || typeof entry.translatedText !== "string") {
+      throw new TranslationError("unexpected response shape", "google-official", "unknown");
+    }
     return {
-      translated: entry?.translatedText ?? original,
-      sourceLanguage: entry?.detectedSourceLanguage ?? sourceLanguage ?? "und",
+      translated: entry.translatedText,
+      sourceLanguage: entry.detectedSourceLanguage ?? sourceLanguage ?? "und",
       provider: "google-official" as const,
     };
   });

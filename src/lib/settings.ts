@@ -1,5 +1,7 @@
-import type { ProviderId } from "./translate/types";
-import { DEFAULT_PER_SITE, type SiteId } from "./sites";
+import { ext } from "./browser";
+import { DEFAULT_PER_SITE, SITE_IDS, type SiteId } from "./sites";
+import { setCacheScope } from "./translate/scope";
+import { isProviderId, type ProviderId } from "./translate/types";
 
 /** Which categories of text to translate. Off by default where it is intrusive. */
 export interface ContentKinds {
@@ -26,10 +28,20 @@ export interface Settings {
   targetLanguage: string;
   /** Languages left untranslated (usually the user's own). */
   skipLanguages: string[];
-  /** Preferred provider; falls back to the other on failure. */
+  /** The one provider used; a failure is reported, never silently sent elsewhere. */
   preferredProvider: ProviderId;
-  /** API key for the official Cloud Translation provider. */
-  googleApiKey: string;
+  /**
+   * Legacy field from when the Google key lived in sync settings. Never populated:
+   * keys live in storage.local (secrets.ts). Optional so content code that still
+   * reads it compiles and sends nothing.
+   */
+  googleApiKey?: never;
+  /** Base URL for the OpenAI-compatible engine, e.g. https://api.openai.com/v1. */
+  openaiBaseUrl: string;
+  /** Model name for the OpenAI-compatible engine. */
+  openaiModel: string;
+  /** Model name for the ChatGPT Codex engine. */
+  codexModel: string;
   perSite: Record<SiteId, boolean>;
   kinds: ContentKinds;
   /** Show an original/translation toggle under translated text. */
@@ -57,7 +69,10 @@ export const DEFAULT_SETTINGS: Settings = {
   targetLanguage: "ko",
   skipLanguages: ["ko"],
   preferredProvider: "google-free",
-  googleApiKey: "",
+  openaiBaseUrl: "",
+  openaiModel: "",
+  // First model in openai/codex's public models.json (priority 1); editable in the popup.
+  codexModel: "gpt-6.3-astra",
   perSite: DEFAULT_PER_SITE,
   // Names default off: a translated display name makes an account harder to
   // recognise and to search for, so opting in is the safer default.
@@ -79,18 +94,19 @@ export const DEFAULT_SETTINGS: Settings = {
 const KEY = "settings";
 
 export async function loadSettings(): Promise<Settings> {
-  const stored = await browser.storage.sync.get(KEY);
+  const stored = await ext().storage.sync.get(KEY);
   return merge(stored[KEY]);
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
-  const next = { ...(await loadSettings()), ...patch };
-  await browser.storage.sync.set({ [KEY]: next });
+  const current = await loadSettings();
+  const next = merge({ ...current, ...patch });
+  await ext().storage.sync.set({ [KEY]: next });
   return next;
 }
 
 export function onSettingsChanged(listener: (settings: Settings) => void): void {
-  browser.storage.onChanged.addListener((changes, area) => {
+  ext().storage.onChanged.addListener((changes, area) => {
     if (area !== "sync") return;
     const change = changes[KEY];
     if (!change) return;
@@ -99,22 +115,84 @@ export function onSettingsChanged(listener: (settings: Settings) => void): void 
 }
 
 /**
- * Nested groups are merged per field, not replaced. A settings object stored
- * before a new kind existed has a `kinds` without it, and a shallow spread let
- * that stale object win — the new kind read as `undefined`, i.e. silently off.
+ * Builds an explicit Settings object from stored data. Unknown fields (including
+ * the legacy `googleApiKey`) are dropped so secrets never reach content scripts,
+ * and new sites/kinds fall back to their defaults.
  */
 function merge(value: unknown): Settings {
-  const stored = isPartialSettings(value) ? value : {};
+  const stored = isRecord(value) ? value : {};
+  const next: Settings = {
+    enabled: boolOr(stored.enabled, DEFAULT_SETTINGS.enabled),
+    targetLanguage: stringOr(stored.targetLanguage, DEFAULT_SETTINGS.targetLanguage),
+    skipLanguages: stringArrayOr(stored.skipLanguages, DEFAULT_SETTINGS.skipLanguages),
+    preferredProvider: isProviderId(stored.preferredProvider)
+      ? stored.preferredProvider
+      : DEFAULT_SETTINGS.preferredProvider,
+    openaiBaseUrl: stringOr(stored.openaiBaseUrl, DEFAULT_SETTINGS.openaiBaseUrl),
+    openaiModel: stringOr(stored.openaiModel, DEFAULT_SETTINGS.openaiModel),
+    codexModel: stringOr(stored.codexModel, DEFAULT_SETTINGS.codexModel),
+    perSite: mergePerSite(stored.perSite),
+    kinds: mergeKinds(stored.kinds),
+    showToggle: boolOr(stored.showToggle, DEFAULT_SETTINGS.showToggle),
+    overrideNative: boolOr(stored.overrideNative, DEFAULT_SETTINGS.overrideNative),
+    sourceLanguages: stringArrayOr(stored.sourceLanguages, DEFAULT_SETTINGS.sourceLanguages),
+    targetOverrides: stringRecordOr(stored.targetOverrides, DEFAULT_SETTINGS.targetOverrides),
+  };
+  setCacheScope({
+    preferredProvider: next.preferredProvider,
+    openaiBaseUrl: next.openaiBaseUrl,
+    openaiModel: next.openaiModel,
+    codexModel: next.codexModel,
+  });
+  return next;
+}
+
+function mergePerSite(value: unknown): Record<SiteId, boolean> {
+  const stored = isRecord(value) ? value : {};
+  const next = { ...DEFAULT_PER_SITE };
+  for (const id of SITE_IDS) {
+    const entry = stored[id];
+    if (typeof entry === "boolean") next[id] = entry;
+  }
+  return next;
+}
+
+function mergeKinds(value: unknown): ContentKinds {
+  const stored = isRecord(value) ? value : {};
+  const defaults = DEFAULT_SETTINGS.kinds;
   return {
-    ...DEFAULT_SETTINGS,
-    ...stored,
-    preferredProvider: stored.preferredProvider === "google-official" ? "google-official" : "google-free",
-    kinds: { ...DEFAULT_SETTINGS.kinds, ...stored.kinds },
-    perSite: { ...DEFAULT_SETTINGS.perSite, ...stored.perSite },
-    targetOverrides: { ...DEFAULT_SETTINGS.targetOverrides, ...stored.targetOverrides },
+    posts: boolOr(stored.posts, defaults.posts),
+    bios: boolOr(stored.bios, defaults.bios),
+    names: boolOr(stored.names, defaults.names),
+    channelNames: boolOr(stored.channelNames, defaults.channelNames),
+    hashtags: boolOr(stored.hashtags, defaults.hashtags),
+    codeBlocks: boolOr(stored.codeBlocks, defaults.codeBlocks),
   };
 }
 
-function isPartialSettings(value: unknown): value is Partial<Settings> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function boolOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function stringOr(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function stringArrayOr(value: unknown, fallback: string[]): string[] {
+  return Array.isArray(value) && value.every((item): item is string => typeof item === "string")
+    ? [...value]
+    : [...fallback];
+}
+
+function stringRecordOr(value: unknown, fallback: Record<string, string>): Record<string, string> {
+  if (!isRecord(value)) return { ...fallback };
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "string") out[key] = entry;
+  }
+  return out;
 }

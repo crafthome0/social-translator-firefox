@@ -2,34 +2,146 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
-const manifest = JSON.parse(await readFile("dist/manifest.json", "utf8"));
+const firefox = JSON.parse(await readFile("dist/firefox/manifest.json", "utf8"));
+const chrome = JSON.parse(await readFile("dist/chrome/manifest.json", "utf8"));
 
-assert.deepEqual(manifest.background, { scripts: ["background.js"] });
-assert.equal(manifest.minimum_chrome_version, undefined);
-assert.equal(manifest.browser_specific_settings.gecko.strict_min_version, "140.0");
-assert.ok(manifest.browser_specific_settings.gecko.id);
-assert.ok(manifest.browser_specific_settings.gecko.data_collection_permissions.required.includes("personalCommunications"));
-assert.equal(manifest.content_scripts[0].world, undefined);
+const REQUIRED_MATCHES = [
+  "https://discord.com/channels/*",
+  "https://x.com/*",
+  "https://www.douyin.com/*",
+  "https://www.xiaohongshu.com/*",
+  "https://www.bilibili.com/*",
+  "https://t.bilibili.com/*",
+  "https://www.kookapp.cn/*",
+  "https://news.qq.com/*",
+  "https://new.qq.com/*",
+  "https://www.toutiao.com/*",
+  "https://m.toutiao.com/*",
+  "https://web.telegram.org/*",
+  "https://wx.qq.com/*",
+  "https://wx2.qq.com/*",
+  "https://wx8.qq.com/*",
+  "https://web.wechat.com/*",
+  "https://web.weixin.qq.com/*",
+  "https://e.mail.ru/*",
+  "https://mail.ru/*",
+  "https://vk.com/*",
+  "https://m.vk.com/*",
+  "https://vk.ru/*",
+  "https://docs.qq.com/*",
+  "https://www.notion.so/*",
+  "https://notion.so/*",
+];
 
-for (const file of ["background.js", "content.js", "popup.js", "popup.html"]) {
-  await readFile(`dist/${file}`);
+for (const [name, manifest] of [["firefox", firefox], ["chrome", chrome]]) {
+  const raw = JSON.stringify(manifest);
+  assert.ok(!raw.includes("<all_urls>"), `${name}: must not use <all_urls>`);
+  assert.ok(manifest.permissions.includes("storage"), `${name}: storage permission`);
+  assert.ok(!manifest.permissions.includes("tabs"), `${name}: tabs permission is not needed`);
+  assert.deepEqual(
+    manifest.host_permissions,
+    ["https://translate-pa.googleapis.com/*", "https://translation.googleapis.com/*"],
+    `${name}: host_permissions`,
+  );
+  assert.ok(manifest.optional_host_permissions.includes("https://*/*"), `${name}: optional https`);
+  assert.ok(manifest.optional_host_permissions.includes("http://*/*"), `${name}: optional http`);
+  assert.equal(manifest.content_scripts.length, 1);
+  assert.deepEqual(manifest.content_scripts[0].matches, REQUIRED_MATCHES, `${name}: matches`);
+  assert.deepEqual(manifest.content_scripts[0].js, ["content.js"]);
+  assert.equal(manifest.content_scripts[0].world, undefined);
 }
 
-const background = await readFile("dist/background.js", "utf8");
-assert.ok(background.startsWith("(()=>{"));
-let onMessage;
-runInNewContext(background, {
-  browser: { runtime: { onMessage: { addListener(listener) { onMessage = listener; } } } },
-  fetch: async () => ({ ok: true, json: async () => [["안녕하세요"], ["en"]] }),
-});
-assert.equal(typeof onMessage, "function");
-const reply = await onMessage({
-  kind: "translate-batch",
-  texts: ["Hello"],
-  targetLanguage: "ko",
-  preferredProvider: "google-free",
-});
-assert.equal(reply.ok, true);
-assert.equal(reply.value[0].translated, "안녕하세요");
-assert.equal(reply.value[0].provider, "google-free");
-console.log("Firefox bundle verified");
+// Firefox manifest: background page + gecko settings, no Chrome-only keys.
+assert.deepEqual(firefox.background, { scripts: ["background.js"] });
+assert.equal(firefox.minimum_chrome_version, undefined);
+assert.equal(firefox.browser_specific_settings.gecko.strict_min_version, "140.0");
+assert.ok(firefox.browser_specific_settings.gecko.id);
+const requiredData = firefox.browser_specific_settings.gecko.data_collection_permissions.required;
+for (const category of ["personalCommunications", "websiteContent", "authenticationInfo"]) {
+  assert.ok(requiredData.includes(category), `firefox: data collection ${category}`);
+}
+
+// Chrome manifest: MV3 service worker, no Firefox-only keys.
+assert.deepEqual(chrome.background, { service_worker: "background.js" });
+assert.equal(chrome.minimum_chrome_version, "138");
+assert.equal(chrome.browser_specific_settings, undefined);
+
+for (const dir of ["dist/firefox", "dist/chrome"]) {
+  for (const file of ["background.js", "content.js", "popup.js", "popup.html", "manifest.json"]) {
+    await readFile(`${dir}/${file}`);
+  }
+}
+
+function makeRuntime(apiName) {
+  let listener;
+  const runtime = {
+    id: "ext-id",
+    getURL: (path) => `${apiName === "chrome" ? "chrome-extension" : "moz-extension"}://ext-id/${path}`,
+    onMessage: {
+      addListener(fn) {
+        listener = fn;
+      },
+    },
+  };
+  const storage = { local: { get: async () => ({}) } };
+  return {
+    api: { runtime, storage },
+    getListener: () => listener,
+  };
+}
+
+function makeFetch() {
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    return { ok: true, status: 200, json: async () => [["안녕하세요"], ["en"]] };
+  };
+  return { fetch, calls };
+}
+
+async function exerciseBackground(dir, globalName) {
+  const bundle = await readFile(`${dir}/background.js`, "utf8");
+  assert.ok(bundle.startsWith("(()=>{"), `${dir}: background must be an IIFE classic script`);
+  const { api, getListener } = makeRuntime(globalName);
+  const { fetch } = makeFetch();
+  runInNewContext(bundle, {
+    [globalName]: api,
+    fetch,
+    setTimeout,
+    clearTimeout,
+    console,
+  });
+  const listener = getListener();
+  assert.equal(typeof listener, "function", `${dir}: onMessage listener registered`);
+
+  const send = (message, sender) =>
+    new Promise((resolve) => {
+      let done = false;
+      const keptOpen = listener(message, sender, (reply) => {
+        done = true;
+        resolve({ keptOpen, reply });
+      });
+      if (!keptOpen && !done) resolve({ keptOpen, reply: undefined });
+    });
+
+  const badSender = await send(
+    { kind: "translate-batch", texts: ["Hello"], targetLanguage: "ko", preferredProvider: "google-free" },
+    { id: "other", tab: { id: 1 } },
+  );
+  assert.equal(badSender.keptOpen, false, `${dir}: untrusted sender must be ignored`);
+  assert.equal(badSender.reply, undefined);
+
+  const reply = await send(
+    { kind: "translate-batch", texts: ["Hello"], targetLanguage: "ko", preferredProvider: "google-free" },
+    { id: "ext-id", url: "https://x.com/home", tab: { id: 1 } },
+  );
+  assert.equal(reply.keptOpen, true, `${dir}: async listener must keep the channel open`);
+  assert.equal(reply.reply.ok, true);
+  assert.equal(reply.reply.value[0].translated, "안녕하세요");
+  assert.equal(reply.reply.value[0].provider, "google-free");
+}
+
+await exerciseBackground("dist/firefox", "browser");
+await exerciseBackground("dist/chrome", "chrome");
+
+console.log("Firefox and Chrome bundles verified");

@@ -96,12 +96,12 @@ export async function translateBatch(
   }
 
   const [translations, detected = []] = body;
-  return texts.map((original, index) => {
-    const translated = translations[index];
-    return {
-      translated: translated === undefined ? original : decodeEntities(translated),
-      sourceLanguage: detected[index] ?? sourceLanguage,
-      provider: "google-free" as const,
-    };
-  });
+  if (translations.length !== texts.length) {
+    throw new TranslationError("unexpected response shape", "google-free", "unknown");
+  }
+  return texts.map((_original, index) => ({
+    translated: decodeEntities(translations[index] ?? ""),
+    sourceLanguage: detected[index] ?? sourceLanguage,
+    provider: "google-free" as const,
+  }));
 }

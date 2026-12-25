@@ -1,14 +1,20 @@
-# Social Translator (Firefox)
+# Social Translator (Firefox & Chrome)
 
 [English](#english) · [한국어](#한국어)
 
 ## English
 
-A Firefox extension that translates Discord messages and X posts inline. It uses Google web translation by default without an API key. You can also use Google Cloud Translation with your own API key.
+A browser extension that translates posts, messages, and documents inline on 14 sites. It supports four engines: Google web translation (default, no API key), Google Cloud Translation (your API key), any OpenAI-compatible API (base URL, key, model), and ChatGPT Codex via OAuth2 device login.
+
+### Supported sites
+
+On by default: Discord, X, Douyin, Xiaohongshu, bilibili, 腾讯网 (`news.qq.com`, `new.qq.com`), Toutiao, VK.
+
+Off by default because they hold private messages or documents: Telegram Web, Weixin/QQ web, Mail.ru, Tencent Docs, Notion, KOOK. Turn each site on or off in the popup.
 
 ### Requirements
 
-- Firefox 140 or later
+- Firefox 140 or later, or Chrome 138 or later
 - Bun 1.x to build from source
 
 ### Build
@@ -16,37 +22,64 @@ A Firefox extension that translates Discord messages and X posts inline. It uses
 ```sh
 bun install
 bun run typecheck
+bun test
 bun run build --prod
 bun run check-build
 ```
 
-The extension files are generated in `dist/`. You can also download a ZIP from [Releases](https://github.com/crafthome0/social-translator-firefox/releases) and extract it.
+Two builds are generated: `dist/firefox/` and `dist/chrome/`. `bun run dev` rebuilds both when files change.
 
-### Use in Firefox
+### Load in Firefox
 
 1. Open `about:debugging` in Firefox and select **This Firefox**.
-2. Click **Load Temporary Add-on** and select `dist/manifest.json` (or `manifest.json` in the extracted Release ZIP).
-3. Reload your Discord or X tab.
-4. Open **Social Translator** from the toolbar to choose the translation language, provider, sites, and content types. The default language is Korean, and Google web translation needs no API key.
-5. To use Google Cloud Translation, switch providers and enter a Cloud Translation v2 API key.
+2. Click **Load Temporary Add-on** and select `dist/firefox/manifest.json`.
+3. Reload a supported site tab.
+4. Open **Social Translator** from the toolbar to choose the language, engine, and sites.
 
-Firefox removes temporary add-ons when it restarts. After changing the code, rebuild, reload the extension in `about:debugging`, and reload the Discord or X tab. The Release ZIP is an unsigned development build; a permanently installable extension must be [signed by Mozilla](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/).
+Firefox removes temporary add-ons when it restarts. After changing code, rebuild, reload the extension in `about:debugging`, and reload the site tab. A permanently installable extension must be [signed by Mozilla](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/).
 
-### Development and privacy
+### Load in Chrome
 
-`bun run dev` rebuilds `dist/` when files change. The translation cache is stored in `browser.storage.local` and settings in `browser.storage.sync`. You can clear or delete the cache from the popup.
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and select the `dist/chrome` folder.
+3. Reload a supported site tab.
+4. Open **Social Translator** from the toolbar.
 
-Text from Discord messages and X posts that you choose to translate is sent to Google's translation service. If you use Google Cloud Translation, your API key is also sent to Google. Google web translation uses an unofficial endpoint, so rate limits or service changes may affect it.
+After changing code, rebuild and press the reload button for the extension in `chrome://extensions`.
 
-Supported URLs: `https://discord.com/channels/*`, `https://x.com/*`
+### Translation engines
+
+- **Google web translation**: default, needs no key, uses an undocumented endpoint, and may be rate-limited or change without notice.
+- **Google Cloud Translation**: enter a Cloud Translation v2 API key.
+- **OpenAI-compatible API**: enter a base URL (for example `https://api.openai.com/v1` or `http://localhost:11434/v1`), an optional API key, and a model. Press **주소 접근 허용** to grant optional host permission for that exact origin. `http://` addresses send the API key unencrypted.
+- **ChatGPT Codex (OAuth2)**: press **로그인**, grant access to `auth.openai.com` and `chatgpt.com`, open the verification page, and enter the shown code. This uses the device authorization flow from [openai/codex](https://github.com/openai/codex) because a browser extension cannot open the CLI's localhost callback server. Tokens are stored only in `storage.local`, refreshed one request at a time, and deleted on logout. The default model is `gpt-6.3-astra` (the first model in `openai/codex`'s `models.json` at the time of writing) and can be edited in the popup.
+
+Only the engine you choose receives text. If it fails or hits a rate limit, the original text stays visible and the text is not sent to another engine. The cache is keyed by engine and model (and base URL for the OpenAI-compatible engine).
+
+### Privacy and permissions
+
+- Text from sites you enable and choose to translate is sent to the selected engine: Google, the OpenAI-compatible base URL you entered, or `chatgpt.com` for Codex.
+- Settings are stored in `browser.storage.sync`. API keys and Codex OAuth tokens are stored only in `browser.storage.local` and are never placed in sync settings, page content, or logs.
+- The manifest requests `storage` and host permissions only for the two Google endpoints. Optional host permissions (`https://*/*`, `http://*/*`) are requested at runtime only for the exact origin you enter or for `auth.openai.com` and `chatgpt.com` when starting Codex login. Content scripts match only the supported sites; there is no `<all_urls>` and no `tabs` permission.
+- Firefox `data_collection_permissions`: `personalCommunications` (messages and mail), `websiteContent` (posts and documents), and `authenticationInfo` (API keys and OAuth tokens sent to the selected engine).
+
+### Supported URLs
+
+`https://discord.com/channels/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`
 
 ## 한국어
 
-Firefox에서 Discord와 X의 글을 원문 자리에서 번역하는 확장 기능입니다. 기본 엔진은 API 키가 필요 없는 Google 웹 번역이며, 본인 API 키가 있으면 Google Cloud Translation도 사용할 수 있습니다.
+14개 사이트의 글과 메시지를 원문 자리에서 번역하는 브라우저 확장 기능입니다. 번역 엔진은 Google 웹 번역(기본, 키 불필요), Google Cloud Translation(본인 API 키), OpenAI 호환 API(기본 URL, 키, 모델), ChatGPT Codex(OAuth2 기기 로그인)를 지원합니다.
+
+### 지원 사이트
+
+기본 켜짐: Discord, X, Douyin, Xiaohongshu, bilibili, 腾讯网(`news.qq.com`, `new.qq.com`), Toutiao, VK.
+
+개인 메시지나 문서가 있어 기본 꺼짐: Telegram Web, Weixin/QQ 웹, Mail.ru, Tencent Docs, Notion, KOOK. 팝업에서 사이트별로 켜고 끌 수 있습니다.
 
 ### 요구 사항
 
-- Firefox 140 이상
+- Firefox 140 이상 또는 Chrome 138 이상
 - 소스에서 빌드할 때 Bun 1.x
 
 ### 빌드
@@ -54,26 +87,47 @@ Firefox에서 Discord와 X의 글을 원문 자리에서 번역하는 확장 기
 ```sh
 bun install
 bun run typecheck
+bun test
 bun run build --prod
 bun run check-build
 ```
 
-Firefox 확장 기능 파일은 `dist/`에 생성됩니다. [Releases](https://github.com/crafthome0/social-translator-firefox/releases)에서 ZIP을 다운로드해 압축을 풀어도 됩니다.
+`dist/firefox/`와 `dist/chrome/` 두 빌드가 생성됩니다. `bun run dev`는 파일이 바뀔 때 둘 다 다시 빌드합니다.
 
 ### Firefox에서 사용
 
 1. Firefox 주소창에 `about:debugging`을 입력하고 **This Firefox**를 선택합니다.
-2. **Load Temporary Add-on**을 누르고 `dist/manifest.json`을 선택합니다. Release ZIP을 받았다면 압축을 푼 폴더의 `manifest.json`을 선택합니다.
-3. Discord 또는 X 탭을 새로고침합니다.
-4. 도구 모음의 **Social Translator**를 열어 번역 언어, 엔진, 사이트, 번역할 글 종류를 설정합니다. 기본 번역 언어는 한국어이고, Google 웹 번역은 API 키 없이 작동합니다.
-5. Google Cloud Translation을 쓰려면 엔진을 바꾸고 Cloud Translation v2 API 키를 입력합니다.
+2. **Load Temporary Add-on**을 누르고 `dist/firefox/manifest.json`을 선택합니다.
+3. 지원 사이트 탭을 새로고침합니다.
+4. 도구 모음의 **Social Translator**를 열어 번역 언어, 엔진, 사이트를 설정합니다.
 
-임시로 불러온 확장 기능은 Firefox를 다시 시작하면 제거됩니다. 코드를 바꾼 뒤에는 다시 빌드하고 `about:debugging`에서 확장 기능을 새로고침한 다음, Discord/X 탭도 새로고침하세요. Release ZIP은 서명되지 않은 개발용 빌드입니다. 일반 설치용 확장 기능은 [Mozilla Add-ons에서 서명](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/)받아야 합니다.
+임시로 불러온 확장 기능은 Firefox를 다시 시작하면 제거됩니다. 코드를 바꾼 뒤에는 다시 빌드하고 `about:debugging`에서 확장 기능을 새로고침한 다음, 사이트 탭도 새로고침하세요. 일반 설치용 확장 기능은 [Mozilla의 서명](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/)을 받아야 합니다.
 
-### 개발 및 개인정보
+### Chrome에서 사용
 
-`bun run dev`는 파일 변경 시 `dist/`를 다시 빌드합니다. 번역 캐시는 `browser.storage.local`, 설정은 `browser.storage.sync`에 저장되며, 팝업에서 캐시를 정리하거나 삭제할 수 있습니다.
+1. `chrome://extensions`를 열고 **개발자 모드**를 켭니다.
+2. **압축해제된 확장 프로그램을 로드**를 누르고 `dist/chrome` 폴더를 선택합니다.
+3. 지원 사이트 탭을 새로고침합니다.
+4. 도구 모음의 **Social Translator**를 엽니다.
 
-번역할 Discord 메시지와 X 게시물 등의 텍스트는 Google 번역 서비스로 전송됩니다. Google Cloud Translation을 선택하면 입력한 API 키도 Google로 전송됩니다. Google 웹 번역은 비공식 엔드포인트를 사용하므로 속도 제한이나 서비스 변경의 영향을 받을 수 있습니다.
+코드를 바꾼 뒤에는 다시 빌드하고 `chrome://extensions`에서 확장 기능의 새로고침 버튼을 누르세요.
 
-지원 주소: `https://discord.com/channels/*`, `https://x.com/*`
+### 번역 엔진
+
+- **Google 웹 번역**: 기본 엔진이며 키가 필요 없습니다. 비공식 엔드포인트를 사용하므로 속도 제한이나 서비스 변경의 영향을 받을 수 있습니다.
+- **Google Cloud Translation**: Cloud Translation v2 API 키를 입력합니다.
+- **OpenAI 호환 API**: 기본 URL(예: `https://api.openai.com/v1`, `http://localhost:11434/v1`), API 키(선택), 모델을 입력합니다. **주소 접근 허용**을 눌러 입력한 주소의 정확한 origin에만 선택적 호스트 권한을 허용합니다. `http://` 주소는 API 키가 암호화되지 않은 채 전송됩니다.
+- **ChatGPT Codex (OAuth2)**: **로그인**을 누르고 `auth.openai.com`과 `chatgpt.com` 접근을 허용한 뒤 인증 페이지에서 표시된 코드를 입력합니다. 브라우저 확장 기능은 CLI의 localhost 콜백 서버를 열 수 없어 [openai/codex](https://github.com/openai/codex)의 기기 인증 흐름을 사용합니다. 토큰은 `storage.local`에만 저장하고 갱신은 한 번에 하나만 실행하며 로그아웃 시 삭제합니다. 기본 모델은 `gpt-6.3-astra`(작성 시점 `openai/codex` `models.json`의 첫 모델)이며 팝업에서 바꿀 수 있습니다.
+
+사용자가 고른 엔진으로만 글을 보냅니다. 실패하거나 한도에 걸리면 원문을 그대로 두고 다른 엔진으로 보내지 않습니다. 캐시는 엔진과 모델(OpenAI 호환 엔진은 기본 URL 포함)별로 나뉩니다.
+
+### 개인정보 및 권한
+
+- 사용자가 켜고 번역하기로 한 사이트의 글은 선택한 엔진(Google, 입력한 OpenAI 호환 주소, Codex의 경우 `chatgpt.com`)으로 전송됩니다.
+- 설정은 `browser.storage.sync`에 저장합니다. API 키와 Codex OAuth 토큰은 `browser.storage.local`에만 저장하며 동기화 설정, 페이지 내용, 로그에 넣지 않습니다.
+- 매니페스트 권한은 `storage`와 Google 엔드포인트 두 곳의 호스트 권한뿐입니다. 선택적 호스트 권한(`https://*/*`, `http://*/*`)은 사용자가 입력한 정확한 origin 또는 Codex 로그인 시작 시 `auth.openai.com`과 `chatgpt.com`에만 실행 중 요청합니다. 콘텐츠 스크립트는 지원 사이트만 일치하며 `<all_urls>`와 `tabs` 권한은 없습니다.
+- Firefox `data_collection_permissions`: `personalCommunications`(메시지·메일), `websiteContent`(게시물·문서), `authenticationInfo`(선택한 엔진으로 보내는 API 키·OAuth 토큰).
+
+### 지원 주소
+
+`https://discord.com/channels/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`

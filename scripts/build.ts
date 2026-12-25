@@ -1,24 +1,34 @@
 /**
- * Build orchestrator for the Firefox MV3 extension.
+ * Build orchestrator for Firefox and Chrome MV3 builds.
  *
- * Bun.build is used per-entry rather than in one pass because the three
- * extension surfaces have incompatible output requirements:
+ * Outputs:
+ *   dist/firefox/  background page (background.scripts) + gecko settings
+ *   dist/chrome/   MV3 service worker (background.service_worker)
+ *
+ * Bun.build is used per-entry rather than in one pass because the extension
+ * surfaces have incompatible output requirements:
  *
  *   - content and background scripts: classic scripts, bundled as IIFEs.
+ *     The same IIFE background works in Firefox's background page and in
+ *     Chrome's classic (non-module) service worker.
  *   - popup: a normal document loading a `<script type="module">`.
  *
- * Static assets (manifest, popup HTML, icons) are copied verbatim from public/.
+ * Static assets (popup HTML, manifest base) are copied from public/; the
+ * manifest is then specialized per target.
  */
-import { rm, mkdir, cp, readdir } from "node:fs/promises";
+import { rm, mkdir, cp, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const OUT = join(ROOT, "dist");
+const DIST = join(ROOT, "dist");
 const PUBLIC = join(ROOT, "public");
 
 const watch = process.argv.includes("--watch");
 const isProd = process.argv.includes("--prod");
+
+type Target = "firefox" | "chrome";
+const TARGETS: Target[] = ["firefox", "chrome"];
 
 type Entry = {
   name: string;
@@ -32,10 +42,10 @@ const ENTRIES: Entry[] = [
   { name: "popup", entrypoint: "src/popup/index.ts", format: "esm" },
 ];
 
-async function buildEntry(entry: Entry): Promise<void> {
+async function buildEntry(target: Target, entry: Entry): Promise<void> {
   const result = await Bun.build({
     entrypoints: [join(ROOT, entry.entrypoint)],
-    outdir: OUT,
+    outdir: join(DIST, target),
     naming: `${entry.name}.js`,
     target: "browser",
     format: entry.format,
@@ -49,12 +59,13 @@ async function buildEntry(entry: Entry): Promise<void> {
 
   if (!result.success) {
     for (const log of result.logs) console.error(log);
-    throw new Error(`build failed: ${entry.name}`);
+    throw new Error(`build failed: ${target}/${entry.name}`);
   }
 }
 
-async function copyPublic(): Promise<string[]> {
-  await cp(PUBLIC, OUT, { recursive: true });
+async function copyPublic(target: Target): Promise<string[]> {
+  const out = join(DIST, target);
+  await cp(PUBLIC, out, { recursive: true });
   const copied: string[] = [];
   const walk = async (dir: string): Promise<void> => {
     for (const item of await readdir(dir, { withFileTypes: true })) {
@@ -67,17 +78,45 @@ async function copyPublic(): Promise<string[]> {
   return copied;
 }
 
+async function writeManifest(target: Target): Promise<void> {
+  const base = JSON.parse(await readFile(join(PUBLIC, "manifest.json"), "utf8")) as Record<string, unknown>;
+  const manifest: Record<string, unknown> = { ...base };
+  if (target === "firefox") {
+    manifest.background = { scripts: ["background.js"] };
+    manifest.browser_specific_settings = {
+      gecko: {
+        id: "social-translator@crafthome0.github.io",
+        strict_min_version: "140.0",
+        data_collection_permissions: {
+          required: ["personalCommunications", "websiteContent", "authenticationInfo"],
+        },
+      },
+    };
+  } else {
+    manifest.background = { service_worker: "background.js" };
+    manifest.minimum_chrome_version = "138";
+  }
+  await writeFile(join(DIST, target, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+async function buildTarget(target: Target): Promise<void> {
+  const out = join(DIST, target);
+  await rm(out, { recursive: true, force: true });
+  await mkdir(out, { recursive: true });
+  await Promise.all(ENTRIES.map((entry) => buildEntry(target, entry)));
+  await copyPublic(target);
+  await writeManifest(target);
+}
+
 async function build(): Promise<void> {
   const started = performance.now();
-  await rm(OUT, { recursive: true, force: true });
-  await mkdir(OUT, { recursive: true });
-
-  await Promise.all(ENTRIES.map(buildEntry));
-  const assets = await copyPublic();
+  await rm(DIST, { recursive: true, force: true });
+  await mkdir(DIST, { recursive: true });
+  for (const target of TARGETS) await buildTarget(target);
 
   const elapsed = Math.round(performance.now() - started);
   console.log(
-    `built ${ENTRIES.map((e) => `${e.name}.js`).join(", ")} + ${assets.length} asset(s) -> dist/ in ${elapsed}ms`,
+    `built ${ENTRIES.map((e) => `${e.name}.js`).join(", ")} -> dist/{${TARGETS.join(",")}} in ${elapsed}ms`,
   );
 }
 
@@ -95,5 +134,7 @@ if (watch) {
       }, 60);
     });
   }
-  console.log("watching src/ and public/ — reload the extension in about:debugging after each rebuild");
+  console.log(
+    "watching src/ and public/ — reload dist/firefox in about:debugging or dist/chrome in chrome://extensions",
+  );
 }

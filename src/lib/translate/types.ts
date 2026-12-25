@@ -8,7 +8,18 @@ export interface TranslateResult {
   provider: ProviderId;
 }
 
-export type ProviderId = "google-free" | "google-official";
+export type ProviderId = "google-free" | "google-official" | "openai-compatible" | "codex";
+
+export const PROVIDER_IDS: readonly ProviderId[] = [
+  "google-free",
+  "google-official",
+  "openai-compatible",
+  "codex",
+];
+
+export function isProviderId(value: unknown): value is ProviderId {
+  return typeof value === "string" && (PROVIDER_IDS as readonly string[]).includes(value);
+}
 
 export class TranslationError extends Error {
   constructor(
@@ -23,9 +34,15 @@ export class TranslationError extends Error {
 }
 
 export type TranslationErrorReason =
-  /** Provider needs an API key that is missing or rejected. */
+  /** Provider needs an API key or login that is missing or rejected. */
   | "auth"
-  /** Network / HTTP / rate-limit failure. */
+  /** Optional host permission for the user-entered address was not granted. */
+  | "permission"
+  /** Provider settings (base URL, model) are missing or invalid. */
+  | "config"
+  /** Network / HTTP failure. */
   | "network"
+  /** Provider rate limit or quota exceeded. */
+  | "rate-limit"
   /** Anything else. */
   | "unknown";
