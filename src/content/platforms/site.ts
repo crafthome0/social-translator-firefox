@@ -14,6 +14,8 @@ export interface SiteSpec {
   rules: readonly SiteRule[];
   /** Site chrome inside or around a target that must stay as it is. */
   ignore?: string;
+  /** Encloses one author's text when it spans several targets, such as an article. */
+  post?: string;
   /** Elements whose open shadow roots hold content, outermost first. */
   shadowHosts?: string;
   display?: PlatformAdapter["display"];
@@ -30,17 +32,16 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
 
     observeRoot: () => document.body,
 
+    innerRoots: () => innerRoots(document, spec.shadowHosts),
+
     findTargets(root) {
       const targets: Target[] = [];
-      const claimed = new Set<Node>();
-      const scopes = [root, ...(spec.shadowHosts ? shadowRoots(root, spec.shadowHosts) : [])];
+      const scopes: ParentNode[] = [root, ...innerRoots(document, spec.shadowHosts)];
       for (const { kind, selector } of spec.rules) {
         for (const scope of scopes) {
           for (const el of scope.querySelectorAll<HTMLElement>(selector)) {
             if (spec.ignore && el.closest(spec.ignore)) continue;
-            // Desktop pages ship hidden mobile copies; translating those is wasted requests.
-            if (!el.checkVisibility() || overlaps(el, claimed)) continue;
-            claimed.add(el);
+            const post = spec.post ? el.closest<HTMLElement>(spec.post) : null;
             targets.push({
               kind,
               container: el,
@@ -49,6 +50,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
               toggleable: false,
               ...(spec.ignore ? { ignore: spec.ignore } : {}),
               ...(spec.readEditable ? { readEditable: true } : {}),
+              ...(post ? { post } : {}),
             });
           }
         }
@@ -58,14 +60,12 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
   };
 }
 
-/** Two targets sharing a text node would translate each other's output. */
-function overlaps(el: HTMLElement, claimed: ReadonlySet<Node>): boolean {
-  for (let node: Node | null = el; node; node = node.parentNode) if (claimed.has(node)) return true;
-  return [...el.querySelectorAll("*")].some((child) => claimed.has(child));
-}
-
-function shadowRoots(root: ParentNode, hosts: string): ShadowRoot[] {
-  return [...root.querySelectorAll(hosts)].flatMap(({ shadowRoot }) =>
-    shadowRoot ? [shadowRoot, ...shadowRoots(shadowRoot, hosts)] : [],
-  );
+/** Open shadow roots of the named hosts, and documents of same-origin frames, at any depth. */
+function innerRoots(root: ParentNode, shadowHosts: string | undefined): (ShadowRoot | Document)[] {
+  const roots = [
+    ...(shadowHosts ? [...root.querySelectorAll(shadowHosts)].map(({ shadowRoot }) => shadowRoot) : []),
+    // Null for a frame from another origin, which the page itself could not read either.
+    ...[...root.querySelectorAll("iframe")].map(({ contentDocument }) => contentDocument),
+  ].filter((inner) => inner !== null);
+  return roots.flatMap((inner) => [inner, ...innerRoots(inner, shadowHosts)]);
 }

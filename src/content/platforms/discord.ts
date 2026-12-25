@@ -169,15 +169,40 @@ export const discordAdapter: PlatformAdapter = {
     }
     // Document-scoped: the sidebar, the channel header, and popout layers all
     // live outside the message scroller we observe.
-    return [
-      ...targets,
-      ...findChannels(),
-      ...findChrome(),
-      ...findPopouts(),
-      ...findForumCards(),
-    ];
+    const outside = [...findChannels(), ...findChrome(), ...findPopouts(), ...findForumCards()];
+    return [...targets, ...outside.filter(({ body }) => !isPrivateScreen(body))];
   },
 };
+
+/**
+ * Discord's own account screens: settings, login, two-factor and backup codes, billing,
+ * and requests from outside apps. They describe the user rather than hold anyone's
+ * message, so they never go to a translation engine.
+ *
+ * Matched three ways because none of these screens could be opened to check: by class,
+ * by a field that only such a screen has, and by the heading of the dialog.
+ */
+const PRIVATE_SCREEN_SELECTOR = [
+  '[class*="standardSidebarView"]',
+  ...["settings", "account", "billing", "payment", "subscription", "backupCode", "mfa", "twoFactor", "oauth", "authorize", "password", "login"].map(
+    (word) => `[class*="${word}" i]`,
+  ),
+  '[aria-label*="settings" i]',
+].join(",");
+const PRIVATE_FIELD_SELECTOR =
+  'input[type="password"], input[type="email"], input[type="tel"], input[autocomplete="one-time-code"], input[autocomplete^="cc-"]';
+const PRIVATE_HEADING =
+  /backup codes?|two-factor|authenticat|authoriz|password|billing|payment|백업 ?코드|2단계|인증|승인|비밀번호|결제|备用码|两步|双重|授权|密码|付款|バックアップコード|二要素|認証|パスワード|支払|резервн|двухфактор|авториз|парол|оплат/i;
+
+function isPrivateScreen(el: HTMLElement): boolean {
+  if (el.closest(PRIVATE_SCREEN_SELECTOR)) return true;
+  const dialog = el.closest('[role="dialog"], [class*="modal" i]');
+  if (!dialog) return false;
+  return (
+    dialog.querySelector(`${PRIVATE_FIELD_SELECTOR}, ${PRIVATE_SCREEN_SELECTOR}`) !== null ||
+    [...dialog.querySelectorAll("h1, h2")].some((heading) => PRIVATE_HEADING.test(heading.textContent ?? ""))
+  );
+}
 
 /**
  * Embed bodies and component buttons, leaf by leaf, sharing one toggle per block.
@@ -277,7 +302,10 @@ function findPopouts(): Target[] {
   const targets: Target[] = [];
   const seen = new Set<HTMLElement>();
   for (const layer of document.querySelectorAll<HTMLElement>(POPOUT_SELECTOR)) {
-    targets.push(...findNames(layer));
+    const names = findNames(layer);
+    targets.push(...names);
+    // Claimed even while names are off, or they would come back below as prose.
+    for (const { body } of names) seen.add(body);
     // Everything else the layer holds is prose: a tooltip's full channel name, a
     // Channel Topic body, a modal's heading. Names above already claimed theirs.
     for (const leaf of layer.querySelectorAll<HTMLElement>("*")) {

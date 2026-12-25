@@ -1,5 +1,6 @@
 import { PROCESSED_ATTR } from "./platforms/types";
-import { isEditable, isFormField } from "./safety";
+import { isEditable, isFormField, isShadowRoot, isText } from "./safety";
+import { splitSecrets, type Piece } from "./secrets";
 
 /**
  * Swaps translated text in place of the original, rather than appending it.
@@ -128,6 +129,8 @@ export interface Replacement {
    */
   clearPending(): void;
   apply(translations: readonly string[]): void;
+  /** The element whose text this replaces. */
+  readonly body: HTMLElement;
   /** Whether a translation is on the page, or behind its original/translation button. */
   isApplied(): boolean;
   /**
@@ -172,6 +175,7 @@ export function setCodeEnabled(enabled: boolean): void {
 }
 
 let shadowSheet: CSSStyleSheet | undefined;
+const styledRoots = new Set<WeakRef<ShadowRoot>>();
 
 /** Document styles stop at a shadow root. A constructed sheet gets in without adding an element. */
 function installShadowStyles(root: ShadowRoot): void {
@@ -181,6 +185,16 @@ function installShadowStyles(root: ShadowRoot): void {
   }
   if (root.adoptedStyleSheets.includes(shadowSheet)) return;
   root.adoptedStyleSheets = [...root.adoptedStyleSheets, shadowSheet];
+  styledRoots.add(new WeakRef(root));
+}
+
+export function uninstallStyles(): void {
+  document.getElementById(STYLE_ID)?.remove();
+  for (const ref of styledRoots) {
+    const root = ref.deref();
+    if (root) root.adoptedStyleSheets = [...root.adoptedStyleSheets].filter((sheet) => sheet !== shadowSheet);
+  }
+  styledRoots.clear();
 }
 
 export function installStyles(): void {
@@ -223,7 +237,13 @@ function setToggleLabel(button: HTMLElement, title: string): void {
  * buttons return to the original together rather than one leaf at a time. Weak
  * so a message leaving the virtualized scroller is collectable.
  */
-const toggleGroups = new WeakMap<HTMLElement, Map<HTMLElement, GroupMember>>();
+const toggleGroups = new WeakMap<HTMLElement, ToggleGroup>();
+
+interface ToggleGroup {
+  /** Only translated members, so an empty group means its button has nothing to do. */
+  readonly members: Map<HTMLElement, GroupMember>;
+  showingOriginal: boolean;
+}
 
 interface GroupMember {
   showOriginal(): void;
@@ -270,6 +290,7 @@ export function createReplacement(
    * which owns its own lines, is marked.
    */
   const markReplaced = (): void => {
+    installStyles();
     body.setAttribute(REPLACED_ATTR, markKind(body));
   };
 
@@ -291,23 +312,24 @@ export function createReplacement(
 
   const group = options.toggleGroup;
   const member: GroupMember = { showOriginal, showTranslation };
-  if (group) {
-    let members = toggleGroups.get(group);
-    if (!members) {
-      members = new Map();
-      toggleGroups.set(group, members);
-    }
+  /** Joins the group, and reports whether the user is looking at its original text. */
+  const joinGroup = (): boolean => {
+    if (!group) return false;
+    const joined = toggleGroups.get(group) ?? { members: new Map(), showingOriginal: false };
+    toggleGroups.set(group, joined);
     // Keyed by element, so rebuilding a target's replacement REPLACES its entry.
     // The mounted button outlives those rebuilds, and a stale member writes into
     // text nodes that are no longer in the document — the click then changed
     // nothing on screen while the label still flipped.
-    members.set(body, member);
-  }
+    joined.members.set(body, member);
+    return joined.showingOriginal;
+  };
 
   /** Flips every target in the group, or just this one when ungrouped. */
   const flip = (toOriginal: boolean): void => {
-    const members = group ? [...(toggleGroups.get(group)?.values() ?? [])] : [member];
-    for (const entry of members) {
+    const joined = group && toggleGroups.get(group);
+    if (joined) joined.showingOriginal = toOriginal;
+    for (const entry of joined ? [...joined.members.values()] : [member]) {
       if (toOriginal) entry.showOriginal();
       else entry.showTranslation();
     }
@@ -332,8 +354,8 @@ export function createReplacement(
     // group, and falling through to `article` let a whole message list share one
     // dedupe scope, so only the first message ever got a toggle.
     const scope = group ?? body.closest("article") ?? container;
-    const mountPoint = group ?? options.toggleAnchor ?? body;
-    if (scope.querySelector(`[${TOGGLE_ATTR}]`) || isEditable(mountPoint)) return;
+    const anchor = options.toggleAnchor ?? body;
+    if (scope.querySelector(`[${TOGGLE_ATTR}]`) || isEditable(anchor)) return;
 
     const button = document.createElement("button");
     button.type = "button";
@@ -352,19 +374,17 @@ export function createReplacement(
     // The button must land INSIDE the scope it is deduped against, or the guard
     // above never sees it: mounting as a sibling of the group let all 19 of a bot
     // message's buttons mount their own, producing 47 toggles on one message.
-    const anchor = options.toggleAnchor ?? body;
-    if (anchor.parentElement && anchor !== mountPoint) {
-      anchor.insertAdjacentElement("beforebegin", button);
-    } else {
-      mountPoint.prepend(button);
-    }
+    if (anchor !== group) anchor.insertAdjacentElement("beforebegin", button);
+    else group.prepend(button);
     toggle = button;
   };
 
   const replacement: Replacement = {
     segments,
+    body,
 
     markPending() {
+      installStyles();
       body.setAttribute(PENDING_ATTR, markKind(body));
     },
 
@@ -380,15 +400,20 @@ export function createReplacement(
       if (nodes.some((node, index) => node.data !== originals[index])) return;
       const next = rebuild(translations);
       applied = next;
+      if (joinGroup()) {
+        // The user asked for this post's original; their button brings this in later.
+        showingOriginal = true;
+        container.setAttribute(PROCESSED_ATTR, "1");
+        return;
+      }
       // A translation identical to the source is not worth a toggle.
       const changed = next.some((value, index) => value !== originals[index]);
       write(next);
       markReplaced();
-      liveBodies.set(body, replacement);
       container.setAttribute(PROCESSED_ATTR, "1");
       if (changed && showToggle && options.toggle !== false) mountToggle();
       const root = body.getRootNode();
-      if (root instanceof ShadowRoot) installShadowStyles(root);
+      if (isShadowRoot(root)) installShadowStyles(root);
     },
 
     isApplied: () => applied !== null && body.isConnected,
@@ -413,32 +438,23 @@ export function createReplacement(
     revert() {
       restore();
       reverted = true;
-      liveBodies.delete(body);
       applied = null;
       showingOriginal = false;
       body.removeAttribute(PENDING_ATTR);
       body.removeAttribute(REPLACED_ATTR);
       container.removeAttribute(PROCESSED_ATTR);
-      const members = group && toggleGroups.get(group);
-      if (members?.get(body) === member) members.delete(body);
+      const joined = group && toggleGroups.get(group);
+      if (joined?.members.get(body) === member) joined.members.delete(body);
       // A group's button stays for the members still translated; the last one out removes it.
-      if (!members) toggle?.remove();
-      else if (members.size === 0) group.querySelector(`[${TOGGLE_ATTR}]`)?.remove();
+      if (!joined) toggle?.remove();
+      else if (joined.members.size === 0) {
+        group.querySelector(`[${TOGGLE_ATTR}]`)?.remove();
+        toggleGroups.delete(group);
+      }
       toggle = null;
     },
   };
   return replacement;
-}
-
-/** Replacements whose translation is in the page, by the element that shows it. */
-const liveBodies = new WeakMap<Element, Replacement>();
-
-/** Takes translations back out of an element that has just become editable. */
-export function revertInside(el: Element): void {
-  const selector = `[${REPLACED_ATTR}]`;
-  for (const body of [el.closest(selector), ...el.querySelectorAll(selector)]) {
-    if (body && isEditable(el)) liveBodies.get(body)?.revert();
-  }
 }
 
 export interface CaptureOptions {
@@ -469,32 +485,24 @@ export function captureText(body: HTMLElement, options: CaptureOptions = {}): Ca
    * sent at all — an empty string makes the endpoint reject the whole request with
    * HTTP 400 — they are restored from the original separators instead.
    */
-  const layout = originals.map(splitLines);
-  const lineIndex: { node: number; line: number }[] = [];
-  for (const [node, parts] of layout.entries()) {
-    for (const [line, text] of parts.lines.entries()) {
-      if (text.trim().length > 0) lineIndex.push({ node, line });
-    }
-  }
+  const layout = originals.map((text) => text.split(LINE_BREAKS).flatMap(splitLine));
+  const slots = layout.flatMap((pieces, node) =>
+    pieces.flatMap(({ secret, text }, piece) => (!secret && /\p{L}/u.test(text) ? [{ node, piece }] : [])),
+  );
   return {
     nodes,
     originals,
-    segments: lineIndex.map(
-      ({ node, line }) => hashtagParts(layout[node]?.lines[line] ?? "").label,
-    ),
+    segments: slots.map(({ node, piece }) => hashtagParts(layout[node]![piece]!.text).label),
     rebuild(translations) {
       // Translated lines are written back into their original slots, so blank
       // lines and separators survive exactly as the source had them.
-      const rebuilt = layout.map((parts) => ({ ...parts, lines: [...parts.lines] }));
-      lineIndex.forEach(({ node, line }, index) => {
+      const rebuilt = layout.map((pieces) => pieces.map(({ text }) => text));
+      slots.forEach(({ node, piece }, index) => {
         const translated = translations[index];
-        if (translated === undefined || translated.length === 0) return;
-        const slot = rebuilt[node];
-        const original = slot?.lines[line];
-        if (!slot || original === undefined) return;
-        slot.lines[line] = restoreLayout(original, translated);
+        if (!translated) return;
+        rebuilt[node]![piece] = restoreLayout(layout[node]![piece]!.text, translated);
       });
-      return rebuilt.map(joinLines);
+      return rebuilt.map((pieces) => pieces.join(""));
     },
   };
 }
@@ -519,27 +527,11 @@ export function sameText(
  * text nodes. So the newlines have to survive the round trip; trimming a segment
  * without restoring them collapses a whole post into one run-on paragraph.
  */
-const LINE_SPLIT = /(\n+)/;
+const LINE_BREAKS = /(\n+)/;
 
-function joinLines(parts: { lines: readonly string[]; separators: readonly string[] }): string {
-  let out = "";
-  for (const [index, line] of parts.lines.entries()) {
-    out += line;
-    const separator = parts.separators[index];
-    if (separator !== undefined) out += separator;
-  }
-  return out;
-}
-
-function splitLines(text: string): { lines: string[]; separators: string[] } {
-  const parts = text.split(LINE_SPLIT);
-  const lines: string[] = [];
-  const separators: string[] = [];
-  for (const [index, part] of parts.entries()) {
-    if (index % 2 === 0) lines.push(part);
-    else separators.push(part);
-  }
-  return { lines, separators };
+/** A line's translatable pieces, and the private details between them. */
+function splitLine(line: string): Piece[] {
+  return line.startsWith("\n") ? [{ text: line, secret: false }] : splitSecrets(line);
 }
 
 /**
@@ -567,7 +559,7 @@ function hashtagParts(line: string): { marker: string; label: string } {
 const MIN_SEGMENT_LENGTH = 2;
 
 /** `@handle`, `$TICKER`, an email address, or anything shaped like a URL or bare domain. */
-const IDENTIFIER = /^(?:[@$]\S+|[^\s@]+@[^\s@]+\.[^\s@]+|(?:https?:\/\/|www\.)\S*|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)$/i;
+const IDENTIFIER = /^(?:[@$]\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:https?:\/\/|www\.)\S*|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)$/i;
 
 /**
  * A slug: ASCII words joined by `-`, `_` or `|`, with no spaces — the shape of a
@@ -656,7 +648,7 @@ function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions
   const nodes: Text[] = [];
   let current = walker.nextNode();
   while (current) {
-    if (current instanceof Text) nodes.push(current);
+    if (isText(current)) nodes.push(current);
     current = walker.nextNode();
   }
   return nodes;

@@ -255,7 +255,8 @@ export function readLangHint(target: Target): string | undefined {
  * the SMALLEST such element that does not itself contain the post text, which
  * excludes the ancestors wrapping both.
  */
-export function dismissNativeTranslation(root: ParentNode): void {
+export function dismissNativeTranslation(root: ParentNode): Dismissed[] {
+  const dismissed: Dismissed[] = [];
   for (const text of root.querySelectorAll<HTMLElement>('[data-testid="tweetText"]')) {
     const article = text.closest("article");
     if (!article) continue;
@@ -264,14 +265,45 @@ export function dismissNativeTranslation(root: ParentNode): void {
       .filter((candidate) => candidate.querySelector(NATIVE_GLYPH_SELECTOR))
       .filter((candidate) => showOriginalButton(candidate))
       .at(-1);
-    if (!banner || banner.hasAttribute(NATIVE_DISMISSED_ATTR)) continue;
+    if (!banner || dismissedBanners.has(banner)) continue;
     const button = showOriginalButton(banner);
     if (!button) continue;
     // Marked before the click: the button relabels itself to "번역 보기" and stays
     // in place, so without this the next sweep would click it straight back.
-    banner.setAttribute(NATIVE_DISMISSED_ATTR, "1");
+    dismissedBanners.add(banner);
+    dismissed.push({ article, text, native: text.textContent ?? "" });
     button.click();
   }
+  return dismissed;
+}
+
+export interface Dismissed {
+  article: HTMLElement;
+  text: HTMLElement;
+  /** X's wording, which stays on screen until X has re-rendered the post. */
+  native: string;
+}
+
+/** Resolves once X shows the source text of every post, or gives up on a slow one. */
+export function sourceShown(posts: readonly Dismissed[]): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve();
+    };
+    const observer = new MutationObserver(() => {
+      const done = posts.every(({ article, native }) => {
+        const text = article.querySelector('[data-testid="tweetText"]');
+        return !text || text.textContent !== native;
+      });
+      if (done) finish();
+    });
+    const timer = setTimeout(finish, 3000);
+    for (const { article } of posts) {
+      observer.observe(article, { childList: true, characterData: true, subtree: true });
+    }
+  });
 }
 
 function showOriginalButton(banner: HTMLElement): HTMLElement | null {
@@ -285,7 +317,8 @@ function showOriginalButton(banner: HTMLElement): HTMLElement | null {
 
 /** X renders its translate glyph at this viewBox; measured off the live banner. */
 const NATIVE_GLYPH_SELECTOR = 'svg[viewBox="0 0 33 32"]';
-const NATIVE_DISMISSED_ATTR = "data-social-translator-native-off";
+/** Remembered here rather than marked on the page, which has to come back unchanged. */
+const dismissedBanners = new WeakSet<HTMLElement>();
 const TOGGLE_ATTR = "data-social-translator-toggle";
 
 function findPosts(root: ParentNode): Target[] {

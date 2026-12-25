@@ -7,7 +7,7 @@ import {
   type CaptureOptions,
   type Replacement,
 } from "./inplace";
-import { isFormField } from "./safety";
+import { isFormField, isText } from "./safety";
 
 /**
  * Everything shown outside the page's own HTML. It hangs off <html>, beside <body>,
@@ -73,9 +73,40 @@ export function setControls(next: readonly LayerControl[]): void {
   renderLayer();
 }
 
-export function isOnScreen(el: HTMLElement): boolean {
-  const { top, bottom, left, right, width, height } = el.getBoundingClientRect();
-  return width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth;
+/** Whether an element is on screen, or within `margin` screens of it. */
+export function isOnScreen(el: HTMLElement, margin = 0): boolean {
+  let { top, left } = el.getBoundingClientRect();
+  const { width, height } = el.getBoundingClientRect();
+  // Rects inside a frame count from the frame's own corner.
+  for (let frame = frameOf(el); frame; frame = frameOf(frame)) {
+    const outer = frame.getBoundingClientRect();
+    if (top >= outer.height || top + height <= 0) return false;
+    top += outer.top;
+    left += outer.left;
+  }
+  const y = innerHeight * margin;
+  const x = innerWidth * margin;
+  return (
+    width > 0 &&
+    height > 0 &&
+    top + height > -y &&
+    left + width > -x &&
+    top < innerHeight + y &&
+    left < innerWidth + x
+  );
+}
+
+function frameOf(el: Element): Element | null {
+  return el.ownerDocument === document ? null : (el.ownerDocument.defaultView?.frameElement ?? null);
+}
+
+/** Reading order, with a frame's content where the frame is. */
+function byPosition(a: Element, b: Element): number {
+  if (a.ownerDocument !== b.ownerDocument) {
+    for (let frame = frameOf(a); frame; frame = frameOf(frame)) a = frame;
+    for (let frame = frameOf(b); frame; frame = frameOf(frame)) b = frame;
+  }
+  return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 }
 
 /** Draws the buttons and the translations of the blocks on screen, in reading order. */
@@ -83,7 +114,7 @@ export function renderLayer(): void {
   for (const body of entries.keys()) if (!body.isConnected) entries.delete(body);
   const visible = [...entries]
     .filter(([body]) => isOnScreen(body))
-    .sort(([a], [b]) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+    .sort(([a], [b]) => byPosition(a, b))
     .map(([, text]) => text);
 
   if (visible.length === 0 && controls.length === 0) {
@@ -131,6 +162,7 @@ export function createOverlayReplacement(body: HTMLElement, options: CaptureOpti
   const capture = captureText(body, options);
   return {
     segments: capture.segments,
+    body,
     markPending() {},
     clearPending() {},
     apply(translations) {
@@ -153,8 +185,8 @@ function readText(body: HTMLElement, translated: Map<Text, string>, ignore?: str
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   let out = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node instanceof HTMLBRElement) out += "\n";
-    if (!(node instanceof Text)) continue;
+    if (node.nodeName === "BR") out += "\n";
+    if (!isText(node)) continue;
     if (isFormField(node) || (ignore && node.parentElement?.closest(ignore))) continue;
     out += translated.get(node) ?? node.data;
   }

@@ -68,6 +68,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: "span.qnc-comment__content" },
       { kind: "name", selector: ".media-name, .qnc-comment__nickname" },
     ],
+    post: ".content-article",
   }),
   defineSite({
     id: "toutiao",
@@ -80,6 +81,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: ".comment-info .content" },
       { kind: "name", selector: ".feed-card-footer-cmp-author, .author-name, .comment-info .name" },
     ],
+    post: ".article-content",
   }),
   defineSite({
     id: "vk",
@@ -103,6 +105,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: '[data-qa="ArticleItem"] p, [data-qa-detail="ArticleLeadDescription"]' },
       { kind: "post", selector: '[data-qa-detail="ArticleLeadTitle"]' },
     ],
+    post: "main",
   }),
   defineSite({
     id: "mailru",
@@ -143,6 +146,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: '[data-content-editable-leaf="true"]' },
       { kind: "post", selector: ".headline-inner-text" },
     ],
+    post: "body",
   }),
   defineSite({
     id: "notion",
@@ -152,5 +156,6 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     // Seen on public notion.site pages. The signed-in editor is unverified.
     rules: [{ kind: "post", selector: '[data-content-editable-leaf="true"]' }],
     ignore: ".notion-code-block",
+    post: "body",
   }),
 ];

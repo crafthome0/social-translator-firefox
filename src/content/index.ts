@@ -1,23 +1,22 @@
 import {
   CAPTION_ATTR,
   createReplacement,
-  installStyles,
   ORIGINAL_TITLE,
-  revertInside,
   setCodeEnabled,
   setHashtagsEnabled,
   setToggleVisible,
   TRANSLATION_TITLE,
+  uninstallStyles,
   type Replacement,
 } from "./inplace";
 import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
-import { isBeingEdited } from "./safety";
+import { EDITOR_ATTRIBUTES, isBeingEdited, isEditable } from "./safety";
+import { dropWaiting, Dropped, forgetRequests, lookUp, translate, type Job, type Output } from "./translator";
 import { discordAdapter } from "./platforms/discord";
-import { dismissNativeTranslation, readLangHint, xAdapter } from "./platforms/x";
+import { dismissNativeTranslation, readLangHint, sourceShown, xAdapter } from "./platforms/x";
 import { SITE_ADAPTERS } from "./platforms/sites";
 import type { PlatformAdapter, Target, TargetKind } from "./platforms/types";
-import { translateBatchInBackground } from "../lib/messages";
-import { getCached, primeCache, setCached } from "../lib/cache";
+import { onCacheCleared, primeCache } from "../lib/cache";
 import { loadSettings, onSettingsChanged, type Settings } from "../lib/settings";
 
 /**
@@ -36,127 +35,47 @@ const ADAPTERS: PlatformAdapter[] = [discordAdapter, xAdapter, ...SITE_ADAPTERS]
 const SWEEP_INTERVAL_MS = 3000;
 /** Coalesces the observer's mutation bursts into one scan. */
 const SCAN_DEBOUNCE_MS = 250;
+/** How far ahead of the reader to translate, in screens. */
+const NEAR_MARGIN = 1;
+const RETRY_BASE_MS = 5000;
+const RETRY_MAX_MS = 5 * 60_000;
+
+let adapter: PlatformAdapter;
+let settings: Settings;
 
 let replacements = new WeakMap<HTMLElement, Replacement>();
 /** The same replacements, listable, so undoing does not depend on finding targets again. */
-const live = new Set<WeakRef<Replacement>>();
-
-/** The user switched the whole page back to its original text. */
-let showingOriginal = false;
+const live = new Map<WeakRef<Replacement>, TargetKind>();
 /** When a text that failed may be sent again, and how often it has failed. */
 let failures = new WeakMap<HTMLElement, { text: string; count: number; retryAt: number }>();
-const RETRY_BASE_MS = 5000;
-const RETRY_MAX_MS = 5 * 60_000;
-/** Redraws the page-wide buttons; set once settings are loaded. */
-let syncControls = (): void => {};
+/** The user switched the whole page back to its original text. */
+let showingOriginal = false;
 
 async function main(): Promise<void> {
+  // The page around a same-origin frame reads it, see `innerRoots`.
+  if (window.frameElement) return;
   const matched = ADAPTERS.find((candidate) => candidate.matches(new URL(location.href)));
   if (!matched) {
     // Discord opens on /login or /app and moves to a channel without a page load.
     setTimeout(() => void main(), SWEEP_INTERVAL_MS);
     return;
   }
-  const adapter: PlatformAdapter = matched;
+  adapter = matched;
 
-  installStyles();
   await primeCache();
-
-  let settings = await loadSettings();
-  setToggleVisible(settings.showToggle);
-  setHashtagsEnabled(settings.kinds.hashtags);
-  setCodeEnabled(settings.kinds.codeBlocks);
-  const translatePage = (): void => {
-    showingOriginal = false;
-    void scan(adapter, settings, settings.translateMode === "manual");
-    syncControls();
-  };
-  const showOriginalPage = (): void => {
-    showingOriginal = true;
-    revertAll();
-    syncControls();
-  };
-  // Discord and X keep their button on each post.
-  const hasPageToggle = adapter !== discordAdapter && adapter !== xAdapter;
-  syncControls = () => {
-    if (!isActive(settings, adapter)) return setControls([]);
-    const translated = [...live].some((ref) => ref.deref()?.isApplied());
-    setControls([
-      ...(settings.translateMode === "manual" || showingOriginal
-        ? [{ title: TRANSLATION_TITLE, onClick: translatePage }]
-        : []),
-      ...(hasPageToggle && settings.showToggle && translated
-        ? [{ title: ORIGINAL_TITLE, onClick: showOriginalPage }]
-        : []),
-    ]);
-  };
+  settings = await loadSettings();
+  applyDisplaySettings();
   syncControls();
-  onSettingsChanged((next) => {
-    const wasEnabled = isActive(settings, adapter);
-    const hashtagsChanged =
-      settings.kinds.hashtags !== next.kinds.hashtags ||
-      settings.kinds.codeBlocks !== next.kinds.codeBlocks;
-    if (settings.translateMode !== next.translateMode) showingOriginal = false;
-    // The change may be the fix, such as a corrected key or another engine.
-    failures = new WeakMap();
-    settings = next;
-    setToggleVisible(settings.showToggle);
-    setHashtagsEnabled(settings.kinds.hashtags);
-    setCodeEnabled(settings.kinds.codeBlocks);
-    if (wasEnabled && !isActive(settings, adapter)) {
-      showingOriginal = false;
-      revertAll();
-      syncControls();
-      return;
-    }
-    // Full teardown, not revertKinds: hashtags are text nodes inside a post, so
-    // rebuilding in place would record already-swapped tags as the original.
-    if (hashtagsChanged) revertAll();
-    // Turning a kind off has to undo what is already on screen, not just stop
-    // future scans, so the user sees the setting take effect immediately.
-    revertKinds(adapter, settings);
+  onSettingsChanged(changeSettings);
+  onCacheCleared(() => {
+    if (!isActive()) return;
+    resetPage();
     syncControls();
     queueScan();
   });
 
-  let scannedUrl = location.href;
-  let scanQueued: ReturnType<typeof setTimeout> | undefined;
-  function queueScan(): void {
-    // Not restarted by later mutations: a page that never goes quiet, such as a
-    // live comment stream, would otherwise postpone the scan forever.
-    scanQueued ??= setTimeout(() => {
-      scanQueued = undefined;
-      // "Show original" was about the screen the user has now left.
-      if (scannedUrl !== location.href && showingOriginal) {
-        showingOriginal = false;
-        syncControls();
-      }
-      scannedUrl = location.href;
-      void scan(adapter, settings);
-    }, SCAN_DEBOUNCE_MS);
-  }
-
-  const observer = new MutationObserver(queueScan);
-  let observed: HTMLElement | null = null;
-
-  const attach = (): void => {
-    const root = adapter.observeRoot();
-    if (!root || root === observed) return;
-    observer.disconnect();
-    observer.observe(root, { childList: true, subtree: true });
-    observed = root;
-  };
-
-  // Runs before the user can type, so our text never reaches what they save.
-  new MutationObserver((records) => {
-    for (const { target } of records) if (target instanceof Element) revertInside(target);
-    queueScan();
-  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["contenteditable"] });
-
-  if (adapter.display === "overlay") {
-    document.addEventListener("scroll", queueScan, { capture: true, passive: true });
-  }
-
+  watchForEditing(document);
+  document.addEventListener("scroll", queueScan, { capture: true, passive: true });
   attach();
   queueScan();
 
@@ -168,63 +87,241 @@ async function main(): Promise<void> {
   }, SWEEP_INTERVAL_MS);
 }
 
-function isActive(settings: Settings, adapter: PlatformAdapter): boolean {
-  return settings.enabled && settings.perSite[adapter.id];
+function isActive(of: Settings = settings): boolean {
+  return of.enabled && of.perSite[adapter.id];
 }
 
-/** `pressed` is the user asking, in manual mode, for what is on screen right now. */
-async function scan(adapter: PlatformAdapter, settings: Settings, pressed = false): Promise<void> {
-  if (!isActive(settings, adapter)) return;
+// --- Settings ---
+
+function applyDisplaySettings(): void {
+  setToggleVisible(settings.showToggle);
+  setHashtagsEnabled(settings.kinds.hashtags);
+  setCodeEnabled(settings.kinds.codeBlocks);
+}
+
+function changeSettings(next: Settings): void {
+  const before = settings;
+  settings = next;
+  // The change may be the fix, such as a corrected address or another engine.
+  failures = new WeakMap();
+  applyDisplaySettings();
+  if (before.translateMode !== next.translateMode) {
+    showingOriginal = false;
+    dropWaiting();
+  }
+  if (!isActive()) {
+    if (isActive(before)) {
+      showingOriginal = false;
+      resetPage();
+      uninstallStyles();
+    }
+    syncControls();
+    return;
+  }
+  if (outcomeOf(before) !== outcomeOf(next)) resetPage();
+  // Turning a kind off has to undo what is already on screen, not just stop
+  // future scans, so the user sees the setting take effect immediately.
+  else revertUnwantedKinds();
+  syncControls();
+  queueScan();
+}
+
+/**
+ * Everything that decides what a given text turns into; a change here redoes the page.
+ * Named by what is left out, so a new engine setting counts without being listed.
+ */
+function outcomeOf(of: Settings): string {
+  const { enabled, perSite, translateMode, showToggle, kinds, ...rest } = of;
+  return JSON.stringify([rest, kinds.hashtags, kinds.codeBlocks]);
+}
+
+// --- Page-wide buttons ---
+
+function syncControls(): void {
+  if (!isActive()) return setControls([]);
+  // Discord and X keep their button on each post.
+  const hasPageToggle = adapter !== discordAdapter && adapter !== xAdapter;
+  const translated = [...live.keys()].some((ref) => ref.deref()?.isApplied());
+  setControls([
+    ...(settings.translateMode === "manual" || showingOriginal
+      ? [{ title: TRANSLATION_TITLE, onClick: translatePage }]
+      : []),
+    ...(hasPageToggle && settings.showToggle && translated
+      ? [{ title: ORIGINAL_TITLE, onClick: showOriginalPage }]
+      : []),
+  ]);
+}
+
+function translatePage(): void {
+  showingOriginal = false;
+  scan({ pressed: settings.translateMode === "manual" });
+  syncControls();
+}
+
+function showOriginalPage(): void {
+  showingOriginal = true;
+  resetPage();
+  syncControls();
+}
+
+// --- Watching the page ---
+
+let scannedUrl = location.href;
+let scanQueued: ReturnType<typeof setTimeout> | undefined;
+
+function queueScan(): void {
+  // Not restarted by later mutations: a page that never goes quiet, such as a
+  // live comment stream, would otherwise postpone the scan forever.
+  scanQueued ??= setTimeout(() => {
+    scanQueued = undefined;
+    // "Show original" was about the screen the user has now left.
+    if (scannedUrl !== location.href && showingOriginal) {
+      showingOriginal = false;
+      syncControls();
+    }
+    scannedUrl = location.href;
+    scan();
+  }, SCAN_DEBOUNCE_MS);
+}
+
+const observer = new MutationObserver(queueScan);
+let observed: HTMLElement | null = null;
+
+function attach(): void {
+  const root = adapter.observeRoot();
+  if (!root || root === observed) return;
+  observer.disconnect();
+  observer.observe(root, { childList: true, subtree: true });
+  observed = root;
+}
+
+// Runs before the user can type, so our text never reaches what they save.
+const editingObserver = new MutationObserver(() => {
+  for (const ref of live.keys()) {
+    const replacement = ref.deref();
+    if (replacement && isEditable(replacement.body)) replacement.revert();
+  }
+  queueScan();
+});
+
+function watchForEditing(root: Node): void {
+  editingObserver.observe(root, { subtree: true, attributes: true, attributeFilter: EDITOR_ATTRIBUTES });
+}
+
+const innerObserver = new MutationObserver(queueScan);
+const watchedRoots = new WeakSet<Node>();
+
+/** Mutations and scrolling stop at shadow roots and frames, so each is watched itself. */
+function watchInnerRoots(): void {
+  for (const root of adapter.innerRoots?.() ?? []) {
+    if (watchedRoots.has(root)) continue;
+    watchedRoots.add(root);
+    innerObserver.observe(root, { childList: true, subtree: true });
+    watchForEditing(root);
+    root.addEventListener("scroll", queueScan, { capture: true, passive: true });
+  }
+}
+
+// --- Finding text and showing its translation ---
+
+interface Entry {
+  target: Target;
+  replacement: Replacement;
+}
+
+/**
+ * `pressed` is the user asking, in manual mode, for what is on screen right now.
+ * `only` finishes that request for posts X had to re-render first.
+ */
+function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet<HTMLElement> } = {}): void {
+  // A single-page app can leave the part of the site that is supported.
+  if (!isActive() || !adapter.matches(new URL(location.href))) return;
   const overlay = adapter.display === "overlay";
   if (overlay) renderLayer();
-  if (showingOriginal || (settings.translateMode === "manual" && !pressed)) return;
+  if (showingOriginal || (settings.translateMode === "manual" && !pressed && !only)) return;
+  watchInnerRoots();
+  for (const ref of live.keys()) if (!ref.deref()) live.delete(ref);
 
   const root = adapter.observeRoot() ?? document.body;
   // Must precede findTargets: while X's translation shows, the text we capture is
   // X's own target-language output and the same-language check drops the post.
   // Document-scoped because the immersive viewer renders outside the observed root.
-  if (adapter.id === "x" && settings.overrideNative) dismissNativeTranslation(document);
-
-  for (const ref of live) if (!ref.deref()) live.delete(ref);
-  for (const target of adapter.findTargets(root)) {
-    if (!wantsKind(target.kind, settings)) continue;
-
-    const existing = replacements.get(target.container);
-    if (existing && !existing.isStale()) continue;
-    // Documents and chats are long and private: only what is being read is sent,
-    // and never a block the user is still typing.
-    if ((overlay || pressed) && !isOnScreen(target.body)) continue;
-    if (overlay && isBeingEdited(target.body)) continue;
-
-    // Anything still translated goes back first, or our own text would be recorded
-    // as the original of the rebuilt replacement.
-    existing?.revert();
-    // A stale entry means the post was expanded or React re-rendered it, so the
-    // replacement is rebuilt against the current text nodes. Cached segments make
-    // this free for the part that was already translated.
-    const replacement = overlay
-      ? createOverlayReplacement(target.body, target)
-      : createReplacement(target.container, target.body, {
-          toggle: target.toggleable === true,
-          ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
-          ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
-          ...(target.ignore ? { ignore: target.ignore } : {}),
-        });
-    if (replacement.segments.length === 0) {
-      // Forgotten rather than kept, so text that was an editor is picked up afterwards.
-      replacements.delete(target.container);
-      continue;
-    }
-    const failed = failures.get(target.container);
-    if (!pressed && failed?.text === replacement.segments.join("\n") && Date.now() < failed.retryAt) continue;
-    replacements.set(target.container, replacement);
-    live.add(new WeakRef(replacement));
-    replacement.markPending();
-    void retranslate(adapter, target, replacement, settings);
+  const native = adapter === xAdapter && settings.overrideNative ? dismissNativeTranslation(document) : [];
+  const awaiting = new Set(native.map(({ article }) => article));
+  if (awaiting.size > 0) {
+    void sourceShown(native).then(() => scan(pressed || only ? { only: awaiting } : {}));
   }
+
+  // Every read comes before the first write, or each target would force a new layout.
+  const margin = overlay || pressed ? 0 : NEAR_MARGIN;
+  const near = adapter
+    .findTargets(root)
+    .filter(
+      ({ kind, container, body }) =>
+        wantsKind(kind) &&
+        !awaiting.has(container) &&
+        (!only || only.has(container)) &&
+        isOnScreen(body, margin) &&
+        body.checkVisibility(),
+    );
+  const stale = outermost(near).filter(({ container, body }) => {
+    const existing = replacements.get(container);
+    // Never a block the user is still typing.
+    return (!existing || existing.isStale()) && !(overlay && isBeingEdited(body));
+  });
+
+  const posts = new Map<HTMLElement, Entry[]>();
+  for (const target of stale) {
+    const replacement = replace(target, overlay, pressed || only !== undefined);
+    if (!replacement) continue;
+    const post = target.post ?? target.toggleGroup ?? target.body;
+    const entries = posts.get(post);
+    if (entries) entries.push({ target, replacement });
+    else posts.set(post, [{ target, replacement }]);
+  }
+  for (const entries of posts.values()) void retranslate(entries);
 }
 
-function wantsKind(kind: TargetKind, settings: Settings): boolean {
+/** Drops targets inside another one: both would hold the same text and undo each other. */
+function outermost(targets: readonly Target[]): Target[] {
+  const bodies = new Set<Node>();
+  const distinct = targets.filter(({ body }) => !bodies.has(body) && bodies.add(body));
+  return distinct.filter(({ body }) => {
+    for (let node = body.parentNode; node; node = node.parentNode) if (bodies.has(node)) return false;
+    return true;
+  });
+}
+
+/** Sets up a target for translation, or returns null when there is nothing to send now. */
+function replace(target: Target, overlay: boolean, insist: boolean): Replacement | null {
+  const { container } = target;
+  // Anything still translated goes back first, or our own text would be recorded
+  // as the original of the rebuilt replacement.
+  replacements.get(container)?.revert();
+  // Forgotten rather than kept, so text that was an editor is picked up afterwards.
+  replacements.delete(container);
+  // A stale entry means the post was expanded or React re-rendered it, so the
+  // replacement is rebuilt against the current text nodes. Cached segments make
+  // this free for the part that was already translated.
+  const replacement = overlay
+    ? createOverlayReplacement(target.body, target)
+    : createReplacement(container, target.body, {
+        toggle: target.toggleable === true,
+        ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
+        ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
+        ...(target.ignore ? { ignore: target.ignore } : {}),
+      });
+  if (replacement.segments.length === 0) return null;
+  const failed = failures.get(container);
+  if (!insist && failed?.text === textOf(replacement) && Date.now() < failed.retryAt) return null;
+  replacements.set(container, replacement);
+  live.set(new WeakRef(replacement), target.kind);
+  return replacement;
+}
+
+const textOf = (replacement: Replacement): string => replacement.segments.join("\n");
+
+function wantsKind(kind: TargetKind): boolean {
   switch (kind) {
     case "post":
       return settings.kinds.posts;
@@ -240,153 +337,84 @@ function wantsKind(kind: TargetKind, settings: Settings): boolean {
 }
 
 /** Undoes replacements whose kind the user has just switched off. */
-function revertKinds(adapter: PlatformAdapter, settings: Settings): void {
-  const root = adapter.observeRoot() ?? document.body;
-  for (const target of adapter.findTargets(root)) {
-    if (wantsKind(target.kind, settings)) continue;
-    const replacement = replacements.get(target.container);
-    if (!replacement) continue;
-    replacement.revert();
-    replacements.delete(target.container);
+function revertUnwantedKinds(): void {
+  for (const [ref, kind] of live) {
+    if (wantsKind(kind)) continue;
+    ref.deref()?.revert();
+    live.delete(ref);
   }
 }
 
-/** Puts the page back exactly as the site made it. */
-function revertAll(): void {
-  for (const ref of live) ref.deref()?.revert();
+/** Puts the page back exactly as the site made it, and stops whatever was under way. */
+function resetPage(): void {
+  forgetRequests();
+  for (const ref of live.keys()) ref.deref()?.revert();
   live.clear();
   replacements = new WeakMap();
   document.querySelector(`[${CAPTION_ATTR}]`)?.remove();
 }
 
-async function retranslate(
-  adapter: PlatformAdapter,
-  target: Target,
-  replacement: Replacement,
-  settings: Settings,
-): Promise<void> {
-  // Guarantees the pending animation stops on every exit path, including the
-  // same-language skips and the failure branch below.
-  let applied = false;
-  try {
-    const segments = [...replacement.segments];
-
+/** Translates the texts of one post, which may be spread over several targets. */
+async function retranslate(entries: readonly Entry[]): Promise<void> {
+  // Reverted or rebuilt since, by a setting, an edit or the site itself.
+  const isCurrent = ({ target, replacement }: Entry): boolean =>
+    replacements.get(target.container) === replacement && !replacement.isStale();
+  const job: Job = {
+    texts: entries.flatMap(({ replacement }) => replacement.segments),
     // X annotates post bodies with `lang`, so the source language is known without
-    // a detector round trip. Discord exposes no equivalent, and detection lives in
-    // the worker, so it is left undefined there.
-    const hint = adapter.id === "x" ? readLangHint(target) : undefined;
-    if (hint && shouldSkip(hint, settings)) return;
+    // a detector round trip. No other site states it.
+    hint: adapter === xAdapter ? readLangHint(entries[0]!.target) : undefined,
+    failures: Math.max(
+      ...entries.map(({ target, replacement }) => {
+        const failed = failures.get(target.container);
+        return failed?.text === textOf(replacement) ? failed.count : 0;
+      }),
+    ),
+    isWanted: () => entries.some(isCurrent),
+  };
 
-    // The cache is keyed by target language, and a per-source override can change
-    // which target applies. Without a hint that is only known after the reply, so
-    // the cache is probed only when the answer cannot depend on the source.
-    const probeTarget = hint
-      ? targetFor(hint, settings)
-      : Object.keys(settings.targetOverrides).length === 0
-        ? settings.targetLanguage
-        : undefined;
-    const cached = segments.map((segment) =>
-      probeTarget === undefined ? undefined : readCached(segment, probeTarget, settings),
-    );
+  // Answered at once when everything is known: a repeated display name is identical
+  // everywhere, and a revisited timeline renders without a request or a flicker.
+  const known = lookUp(job, settings);
+  if (known) return show(entries.filter(isCurrent), entries, known);
 
-    // All-cached fast path: keeps a repeated display name identical everywhere and
-    // lets a revisited timeline render without touching the rate-limited endpoint.
-    if (probeTarget !== undefined && cached.every((value) => value !== undefined)) {
-      replacement.apply(cached as string[]);
-      applied = true;
-      syncControls();
-      return;
-    }
-
-    // Only the unknown segments are sent; cached ones are spliced back in below.
-    const missing = [...segments.entries()].filter(([index]) => cached[index] === undefined);
-    const results = await translateBatchInBackground({
-      texts: missing.map(([, text]) => text),
-      targetLanguage: hint ? targetFor(hint, settings) : settings.targetLanguage,
-      preferredProvider: settings.preferredProvider,
-      ...(hint ? { sourceLanguage: hint } : {}),
-    });
-
-    // Without a hint the source language is only known once the worker replies, so
-    // same-language content is dropped here rather than before the request.
-    if (results.length > 0 && results.every((r) => shouldSkip(r.sourceLanguage, settings))) return;
-
-    const translations = [...cached];
-    for (const [slot, [index, original]] of missing.entries()) {
-      const result = results[slot];
-      if (!result) continue;
-      if (shouldSkip(result.sourceLanguage, settings)) {
-        translations[index] = original;
-        continue;
-      }
-      translations[index] = result.translated;
-      // Keyed by the provider that actually produced it, not the preferred one:
-      // a fallback result must not masquerade as the chosen engine's output.
-      setCached(original, targetFor(result.sourceLanguage, settings), result.provider, result.translated);
-    }
-
-    // Reverted or rebuilt while the request was in flight.
-    if (replacements.get(target.container) !== replacement) return;
-    replacement.apply(translations.map((value, index) => value ?? segments[index] ?? ""));
-    applied = true;
-    syncControls();
-  } catch {
+  for (const { replacement } of entries) replacement.markPending();
+  try {
+    const outputs = await translate(job, settings);
+    show(entries.filter(isCurrent), entries, outputs);
+  } catch (error) {
     // A failed translation leaves the original text visible, which is the correct
     // fallback for a page the user is reading. Forgetting it lets the next sweep, or
     // the next press, try again; waiting longer each time spares a failing engine.
-    if (replacements.get(target.container) !== replacement) return;
-    replacements.delete(target.container);
-    const text = replacement.segments.join("\n");
-    const last = failures.get(target.container);
-    const count = last?.text === text ? last.count + 1 : 1;
-    const delay = Math.min(RETRY_BASE_MS * 2 ** (count - 1), RETRY_MAX_MS);
-    failures.set(target.container, { text, count, retryAt: Date.now() + delay });
+    for (const { target, replacement } of entries) {
+      if (replacements.get(target.container) !== replacement) continue;
+      replacements.delete(target.container);
+      if (!(error instanceof Dropped)) recordFailure(target.container, textOf(replacement));
+    }
   } finally {
-    if (!applied) replacement.clearPending();
+    // Guarantees the pending animation stops on every exit path.
+    for (const { replacement } of entries) replacement.clearPending();
   }
 }
 
-/**
- * Cache lookup across the providers that could legitimately have produced this
- * text under the current setting.
- *
- * Entries are keyed by the engine that actually translated them, and the worker
- * falls back to the free endpoint when Google Cloud fails. Probing the preferred
- * provider alone would miss those entries and re-request every sweep.
- */
-function readCached(segment: string, target: string, settings: Settings): string | undefined {
-  for (const provider of providerChain(settings)) {
-    const hit = getCached(segment, target, provider);
-    if (hit !== undefined) return hit;
+/** Hands each target its share of the post's outputs. */
+function show(current: readonly Entry[], entries: readonly Entry[], outputs: readonly Output[]): void {
+  let from = 0;
+  for (const entry of entries) {
+    const { segments } = entry.replacement;
+    const share = outputs.slice(from, (from += segments.length));
+    // All null: already in the reader's language, or in one they do not want translated.
+    if (!current.includes(entry) || share.every((output) => output === null)) continue;
+    entry.replacement.apply(share.map((output, index) => output ?? segments[index] ?? ""));
   }
-  return undefined;
+  syncControls();
 }
 
-/** Preferred engine first, then the fallback the worker would actually use. */
-function providerChain(settings: Settings): string[] {
-  return settings.preferredProvider === "google-free"
-    ? ["google-free"]
-    : [settings.preferredProvider, "google-free"];
-}
-
-/** The language this source should be rendered in, honouring per-source overrides. */
-function targetFor(sourceLanguage: string, settings: Settings): string {
-  return settings.targetOverrides[baseTag(sourceLanguage)] ?? settings.targetLanguage;
-}
-
-function shouldSkip(sourceLanguage: string, settings: Settings): boolean {
-  const base = baseTag(sourceLanguage);
-  if (settings.skipLanguages.some((skip) => baseTag(skip) === base)) return true;
-  // A non-empty allowlist means only those languages are translated.
-  const allowed = settings.sourceLanguages;
-  if (allowed.length > 0 && !allowed.some((lang) => baseTag(lang) === base)) return true;
-  // Translating into the language it is already in is a no-op.
-  return base === baseTag(targetFor(sourceLanguage, settings));
-}
-
-/** `zh-Hant` and `zh` are the same language for skip purposes. */
-function baseTag(tag: string): string {
-  return tag.split("-")[0] ?? tag;
+function recordFailure(container: HTMLElement, text: string): void {
+  const last = failures.get(container);
+  const count = last?.text === text ? last.count + 1 : 1;
+  const delay = Math.min(RETRY_BASE_MS * 2 ** (count - 1), RETRY_MAX_MS);
+  failures.set(container, { text, count, retryAt: Date.now() + delay });
 }
 
 void main();

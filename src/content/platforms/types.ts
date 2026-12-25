@@ -36,6 +36,11 @@ export interface Target {
   readonly ignore?: string;
   /** The body is an editable document. Honoured by the overlay only. */
   readonly readEditable?: boolean;
+  /**
+   * The post or document this belongs to. Its texts share an author, so they may share
+   * one request to a language model. Defaults to `toggleGroup`, then to the body alone.
+   */
+  readonly post?: HTMLElement;
 }
 
 export interface PlatformAdapter {
@@ -49,6 +54,8 @@ export interface PlatformAdapter {
    */
   observeRoot(): HTMLElement | null;
   findTargets(root: ParentNode): Target[];
+  /** Shadow roots and frames holding content, which the page's own observers do not cover. */
+  innerRoots?(): (ShadowRoot | Document)[];
 }
 
 /** Returns the first selector that matches anything, for resilient targeting. */
