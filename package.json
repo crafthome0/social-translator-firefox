@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Inline translation on 20 social, mail, and document sites in Firefox and Chrome using Google, OpenAI-compatible, or Codex engines.",
+  "description": "Inline translation on 19 social, mail, and document sites in Firefox and Chrome using Google, OpenAI-compatible, or Codex engines.",
   "scripts": {
     "build": "bun run scripts/build.ts",
     "dev": "bun run scripts/build.ts --watch",

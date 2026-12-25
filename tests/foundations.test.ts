@@ -62,14 +62,15 @@ beforeEach(async () => {
 });
 
 describe("sites", () => {
-  test("defines all 20 ids with unique matches", () => {
+  test("defines all 19 ids with unique matches", () => {
     expect(SITE_IDS).toEqual([
-      "discord", "x", "douyin", "xiaohongshu", "bilibili", "kook", "qqnews", "toutiao",
+      "discord", "x", "douyin", "xiaohongshu", "bilibili", "qqnews", "toutiao",
       "weibo", "tieba", "telegraph", "telegram", "weixin", "mailru", "vk", "tencentdocs", "notion",
       "niconico", "yahoojapan", "zhihu",
     ]);
     expect(SITE_MATCHES.length).toBe(new Set(SITE_MATCHES).size);
     expect(SITE_MATCHES.some((pattern) => pattern.includes("<all_urls>"))).toBe(false);
+    expect(SITE_MATCHES).not.toContain("https://www.kookapp.cn/*");
   });
 
   test("covers widened and added host matches including news.mail.ru", () => {
@@ -140,7 +141,8 @@ describe("sites", () => {
     }
   });
 
-  test("all 20 sites default on", () => {
+  test("all 19 sites default on", () => {
+    expect(SITES).toHaveLength(19);
     for (const site of SITES) expect(site.defaultEnabled).toBe(true);
   });
 
@@ -235,6 +237,14 @@ describe("settings", () => {
     expect(settings.perSite.vk).toBe(true);
     expect(settings.translateMode).toBe("auto");
     expect("googleApiKey" in settings).toBe(false);
+  });
+
+  test("ignores a removed kook entry in old stored perSite", async () => {
+    sync.data.settings = { perSite: { kook: false, discord: false } };
+    const settings = await loadSettings();
+    expect("kook" in settings.perSite).toBe(false);
+    expect(settings.perSite.discord).toBe(false);
+    expect(Object.keys(settings.perSite).sort()).toEqual([...SITE_IDS].sort());
   });
 
   test("validates translateMode and persists manual mode", async () => {

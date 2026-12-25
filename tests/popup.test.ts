@@ -126,6 +126,23 @@ test("every site shows its own packaged logo beside its name", async () => {
   });
 });
 
+test("ignores a removed kook entry in old stored settings", async () => {
+  await resetAll();
+  await run(`localStorage.setItem("sync:settings", JSON.stringify({ settings: { perSite: { kook: false, discord: false } } }))`);
+  await open();
+  const rows = await run<{ id: string; checked: boolean }[]>(
+    `[...document.querySelectorAll("#site-list label")].map((row) => {
+      const box = row.querySelector("input[data-site]");
+      return { id: box.dataset.site, checked: box.checked };
+    })`,
+  );
+  expect(rows.map(({ id }) => id)).toEqual([...SITE_IDS]);
+  expect(rows.some(({ id }) => id === "kook")).toBe(false);
+  expect(rows.find(({ id }) => id === "discord")?.checked).toBe(false);
+  expect(rows.filter(({ checked }) => checked)).toHaveLength(SITE_IDS.length - 1);
+  await resetAll();
+});
+
 test("site group offers 전체 켜짐 and 전체 꺼짐 buttons in the existing button style", async () => {
   await run(`localStorage.clear()`);
   await open();

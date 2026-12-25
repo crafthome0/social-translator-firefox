@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Social Translator",
   "version": "0.2.0",
-  "description": "Inline translation on 20 social, mail, and document sites in Firefox and Chrome using Google, OpenAI-compatible, or Codex engines.",
+  "description": "Inline translation on 19 social, mail, and document sites in Firefox and Chrome using Google, OpenAI-compatible, or Codex engines.",
   "permissions": [
     "storage"
   ],
@@ -28,7 +28,6 @@
         "https://www.rednote.com/*",
         "https://www.bilibili.com/*",
         "https://t.bilibili.com/*",
-        "https://www.kookapp.cn/*",
         "https://news.qq.com/*",
         "https://new.qq.com/*",
         "https://www.qq.com/*",

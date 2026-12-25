@@ -11,7 +11,6 @@ export type SiteId =
   | "douyin"
   | "xiaohongshu"
   | "bilibili"
-  | "kook"
   | "qqnews"
   | "toutiao"
   | "weibo"
@@ -52,7 +51,6 @@ export const SITES: readonly SiteInfo[] = [
     matches: ["https://www.bilibili.com/*", "https://t.bilibili.com/*"],
     defaultEnabled: true,
   },
-  { id: "kook", label: "KOOK", matches: ["https://www.kookapp.cn/*"], defaultEnabled: true },
   {
     id: "qqnews",
     label: "Tencent",

@@ -53,8 +53,6 @@ const LOGOS: Record<SiteId, string> = {
   xiaohongshu: "logos/xiaohongshu.ico",
   // https://www.bilibili.com/favicon.ico
   bilibili: "logos/bilibili.ico",
-  // https://www.kookapp.cn/favicon.ico
-  kook: "logos/kook.ico",
   // https://mat1.gtimg.com/qqcdn/qqindex2021/favicon.ico
   qqnews: "logos/qqnews.png",
   // https://www.toutiao.com/ (its favicon)
