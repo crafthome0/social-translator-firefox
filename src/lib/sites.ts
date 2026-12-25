@@ -94,6 +94,7 @@ export const SITES: readonly SiteInfo[] = [
       "https://wx8.qq.com/*",
       "https://web.wechat.com/*",
       "https://web.weixin.qq.com/*",
+      "https://mp.weixin.qq.com/*",
     ],
     defaultEnabled: true,
   },

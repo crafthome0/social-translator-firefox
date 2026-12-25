@@ -89,7 +89,7 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 | Baidu Tieba | `https://tieba.baidu.com/*` |
 | Telegraph | `https://telegra.ph/*` |
 | Telegram Web | `https://web.telegram.org/*` |
-| Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*` |
+| Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
 | VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
@@ -185,7 +185,7 @@ bun run check-build
 | Baidu Tieba | `https://tieba.baidu.com/*` |
 | Telegraph | `https://telegra.ph/*` |
 | Telegram Web | `https://web.telegram.org/*` |
-| Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*` |
+| Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
 | VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
 | Tencent Docs | `https://docs.qq.com/*` |

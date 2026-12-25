@@ -86,6 +86,7 @@ describe("sites", () => {
       "https://weibo.cn/*",
       "https://www.weibo.cn/*",
       "https://m.weibo.cn/*",
+      "https://mp.weixin.qq.com/*",
       "https://tieba.baidu.com/*",
       "https://telegra.ph/*",
       "https://www.nicovideo.jp/*",
@@ -184,7 +185,16 @@ describe("sites", () => {
     const telegraph = SITES.find((site) => site.id === "telegraph");
     expect(telegraph?.label).toBe("Telegraph");
     expect(telegraph?.matches).toEqual(["https://telegra.ph/*"]);
-    expect(SITES.find((site) => site.id === "weixin")?.label).toBe("Weixin / QQ Web");
+    const weixin = SITES.find((site) => site.id === "weixin");
+    expect(weixin?.label).toBe("Weixin / QQ Web");
+    expect(weixin?.matches).toEqual([
+      "https://wx.qq.com/*",
+      "https://wx2.qq.com/*",
+      "https://wx8.qq.com/*",
+      "https://web.wechat.com/*",
+      "https://web.weixin.qq.com/*",
+      "https://mp.weixin.qq.com/*",
+    ]);
   });
 
   test("shows qqnews as Tencent while keeping its id, addresses, and Tencent Docs", () => {

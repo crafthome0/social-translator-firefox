@@ -32,6 +32,7 @@ const REQUIRED_MATCHES = [
   "https://wx8.qq.com/*",
   "https://web.wechat.com/*",
   "https://web.weixin.qq.com/*",
+  "https://mp.weixin.qq.com/*",
   "https://e.mail.ru/*",
   "https://mail.ru/*",
   "https://news.mail.ru/*",
