@@ -278,8 +278,12 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
     return (!existing || existing.isStale()) && !(overlay && isBeingEdited(body));
   });
 
+  // What the reader sees is packed and sent before what is only nearby.
+  const visible = new Set(stale.filter(({ body }) => isOnScreen(body)));
+  const ordered = [...visible, ...stale.filter((target) => !visible.has(target))];
+
   const posts = new Map<HTMLElement, Entry[]>();
-  for (const target of stale) {
+  for (const target of ordered) {
     const replacement = replace(target, overlay, pressed || only !== undefined);
     if (!replacement) continue;
     const post = target.post ?? target.toggleGroup ?? target.body;
@@ -379,6 +383,7 @@ async function retranslate(entries: readonly Entry[]): Promise<void> {
       }),
     ),
     isWanted: () => entries.some(isCurrent),
+    isVisible: () => entries.some(({ target }) => isOnScreen(target.body)),
   };
 
   // Answered at once when everything is known: a repeated display name is identical

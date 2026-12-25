@@ -8,15 +8,23 @@ import { baseTag, languageByScript, needsSource, shouldSkip, targetFor } from ".
  * Turns texts into translations with as few requests as is safe: cached answers first,
  * equal texts once, several texts per request, a few requests at a time.
  *
- * Google translates every text on its own, so posts share requests and each text is
- * cached for any page. A language model reads its whole prompt, so one post could talk
- * it into mistranslating the next: a request then holds a single post, and the answer
- * is cached for exactly that post.
+ * Google translates every text on its own, so each text is cached for any page. A
+ * language model reads its whole prompt, so one post can talk it into mistranslating
+ * the others in the request. Short posts share requests all the same, because one at a
+ * time was too slow; the user accepted that. To keep it from spreading, an answer is
+ * cached for a whole post, never for a piece, and one that was given for several posts
+ * together is only reused on the same screen.
  */
 
-const MAX_OPEN_REQUESTS = 4;
+/** The background runs as many at once. */
+const MAX_OPEN_REQUESTS = 6;
 const MAX_TEXTS = 40;
 const MAX_CHARS = 4000;
+/** A model writes its answer word by word, so several short requests beat one long one. */
+const MODEL_CHARS = 800;
+const POSTS_PER_REQUEST = 8;
+/** A longer post goes alone, so the short ones do not wait for it. */
+const LONG_POST_CHARS = 500;
 
 /** A translation, or null when the text should stay as it is. */
 export type Output = string | null;
@@ -29,6 +37,8 @@ export interface Job {
   failures: number;
   /** Asked right before sending, so nothing leaves for text that is gone or switched off. */
   isWanted: () => boolean;
+  /** What the reader is looking at overtakes what is only nearby. */
+  isVisible: () => boolean;
 }
 
 /** The job was dropped before anything was sent; not a failure of the engine. */
@@ -55,14 +65,14 @@ const isModel = (settings: Settings): boolean =>
 /** Everything answered without a request, or undefined if something has to be asked. */
 export function lookUp(job: Job, settings: Settings): Output[] | undefined {
   const outputs = isModel(settings)
-    ? chunk(job.texts).map((texts) => lookUpPart(texts, 0, job, settings))
+    ? split(job.texts, 0).map((texts) => lookUpPart(texts, 0, job, settings))
     : job.texts.map((text) => lookUpText(text, job.hint, settings));
   return outputs.every((output) => output !== undefined) ? (outputs.flat() as Output[]) : undefined;
 }
 
 export async function translate(job: Job, settings: Settings): Promise<Output[]> {
   if (!isModel(settings)) return Promise.all(job.texts.map((text) => askText(text, job, settings)));
-  const parts = await Promise.all(chunk(job.texts).map((texts) => askPart(texts, 0, job, settings)));
+  const parts = await Promise.all(split(job.texts, 0).map((texts) => askPart(texts, 0, job, settings)));
   return parts.flat();
 }
 
@@ -170,7 +180,7 @@ async function sendBatch(batch: readonly Item[]): Promise<void> {
     const results = await inTurn(() => {
       wanted = batch.filter(({ jobs }) => jobs.some((job) => job.isWanted()));
       return wanted.length > 0 && (() => request(wanted.map(({ text }) => text), target, source, settings));
-    });
+    }, batch);
     wanted.forEach((item, index) => item.resolve(results[index]!));
     for (const item of batch) if (!wanted.includes(item)) item.reject(new Dropped());
   } catch (error) {
@@ -178,11 +188,11 @@ async function sendBatch(batch: readonly Item[]): Promise<void> {
   }
 }
 
-// --- Language models: one post at a time ---
+// --- Language models: whole posts ---
 
 /** Smaller parts nest inside larger ones, so one that once worked is found again. */
 const split = (texts: readonly string[], depth: number): string[][] =>
-  chunk(texts, textsAfter(depth), String, MAX_CHARS >> (2 * depth));
+  chunk(texts, textsAfter(depth), String, MODEL_CHARS >> (2 * depth));
 
 function lookUpPart(texts: readonly string[], depth: number, job: Job, settings: Settings): Output[] | undefined {
   const whole = lookUpPost(texts, job.hint, settings);
@@ -205,14 +215,12 @@ function lookUpPost(texts: readonly string[], hint: string | undefined, settings
   const target = hint ? targetFor(hint, settings) : settings.targetLanguage;
   const results = readPost(texts, target, settings);
   if (!results) return undefined;
-  const outputs: (Output | undefined)[] = results.map(({ t, s }) =>
-    shouldSkip(s, settings) || t.trim() === "" ? null : t,
-  );
-  for (const { own, indexes } of overridden(results, target, settings)) {
-    const answers = readPost(indexes.map((index) => texts[index]!), own, settings);
-    indexes.forEach((index, position) => (outputs[index] = answers?.[position]?.t));
-  }
-  return outputs.every((output) => output !== undefined) ? outputs : undefined;
+  const second = overridden(results, target, settings).map(({ own, indexes }) => ({
+    indexes,
+    answers: readPost(indexes.map((index) => texts[index]!), own, settings),
+  }));
+  if (second.some(({ answers }) => !answers)) return undefined;
+  return toOutputs(results, second, settings);
 }
 
 async function askPost(texts: readonly string[], job: Job, settings: Settings): Promise<Output[]> {
@@ -221,13 +229,24 @@ async function askPost(texts: readonly string[], job: Job, settings: Settings): 
   const target = job.hint ? targetFor(job.hint, settings) : settings.targetLanguage;
   const results = readPost(texts, target, settings) ?? (await askModel(texts, target, job.hint, job, settings));
   // Only now is it known which texts are in a language with a target of its own.
-  await Promise.all(
-    overridden(results, target, settings).map(({ own, source, indexes }) =>
-      askModel(indexes.map((index) => texts[index]!), own, source, job, settings),
-    ),
+  const second = await Promise.all(
+    overridden(results, target, settings).map(async ({ own, source, indexes }) => {
+      const part = indexes.map((index) => texts[index]!);
+      return { indexes, answers: readPost(part, own, settings) ?? (await askModel(part, own, source, job, settings)) };
+    }),
   );
-  const outputs = lookUpPost(texts, job.hint, settings);
-  if (!outputs) throw new Error("answer was evicted from the cache");
+  return toOutputs(results, second, settings);
+}
+
+function toOutputs(
+  results: readonly StoredResult[],
+  second: readonly { indexes: readonly number[]; answers: readonly StoredResult[] | undefined }[],
+  settings: Settings,
+): Output[] {
+  const outputs = results.map(({ t, s }): Output => (shouldSkip(s, settings) || t.trim() === "" ? null : t));
+  for (const { indexes, answers } of second) {
+    indexes.forEach((index, position) => (outputs[index] = answers?.[position]?.t ?? null));
+  }
   return outputs;
 }
 
@@ -246,8 +265,19 @@ function overridden(
     }));
 }
 
+interface Post {
+  texts: readonly string[];
+  target: string;
+  source: string | undefined;
+  settings: Settings;
+  jobs: Job[];
+  resolve: (results: StoredResult[]) => void;
+  reject: (error: unknown) => void;
+}
+
 /** Posts already asked for, so an equal one waits for the same answer. */
-const askedPosts = new Map<string, { jobs: Job[]; answer: Promise<StoredResult[]> }>();
+const askedPosts = new Map<string, { post: Post; answer: Promise<StoredResult[]> }>();
+const collectingPosts: Post[] = [];
 
 function askModel(
   texts: readonly string[],
@@ -259,38 +289,94 @@ function askModel(
   const key = [target, source ?? "", postKey(texts)].join("\u0000");
   const same = askedPosts.get(key);
   if (same) {
-    same.jobs.push(job);
+    same.post.jobs.push(job);
     return same.answer;
   }
-  const jobs = [job];
-  const answer = sendPost(texts, target, source, jobs, settings);
-  askedPosts.set(key, { jobs, answer });
+  let post!: Post;
+  const answer = new Promise<StoredResult[]>((resolve, reject) => {
+    post = { texts, target, source, settings, jobs: [job], resolve, reject };
+  });
+  askedPosts.set(key, { post, answer });
   const forget = (): void => {
-    if (askedPosts.get(key)?.jobs === jobs) askedPosts.delete(key);
+    if (askedPosts.get(key)?.post === post) askedPosts.delete(key);
   };
   answer.then(forget, forget);
+  // Everything asked for in this turn of the event loop is packed together.
+  if (collectingPosts.push(post) === 1) queueMicrotask(sendCollectedPosts);
   return answer;
 }
 
-async function sendPost(
-  texts: readonly string[],
-  target: string,
-  source: string | undefined,
-  jobs: readonly Job[],
-  settings: Settings,
-): Promise<StoredResult[]> {
-  const now = generation;
-  const answers = await inTurn(
-    () => jobs.some((job) => job.isWanted()) && (() => request(texts, target, source, settings)),
-  );
-  if (now !== generation) throw new Dropped();
-  const results = answers.map(({ translated, sourceLanguage }, index): StoredResult => ({
-    t: translated,
-    s: isKnown(sourceLanguage) ? sourceLanguage : (languageByScript(texts[index]!) ?? sourceLanguage),
-  }));
-  setCached(postKey(texts), target, settings.preferredProvider, JSON.stringify(results));
-  return results;
+function sendCollectedPosts(): void {
+  const groups = new Map<string, Post[]>();
+  for (const post of collectingPosts.splice(0)) {
+    const key = [post.target, post.source ?? "", post.jobs[0]!.failures].join("\u0000");
+    const group = groups.get(key);
+    if (group) group.push(post);
+    else groups.set(key, [post]);
+  }
+  const isVisible = (posts: readonly Post[]): boolean => posts.some(({ jobs }) => jobs.some((job) => job.isVisible()));
+  const [seen, near] = [[] as Post[][], [] as Post[][]];
+  for (const batch of [...groups.values()].flatMap(pack)) (isVisible(batch) ? seen : near).push(batch);
+  for (const batch of [...seen, ...near]) void sendPosts(batch);
 }
+
+/** Puts short posts together, fewer of them after each failure, and leaves long ones alone. */
+function pack(posts: readonly Post[]): Post[][] {
+  const { failures } = posts[0]!.jobs[0]!;
+  const length = ({ texts }: Post): number => texts.join("").length;
+  const batches: Post[][] = [];
+  let shared: Post[] | undefined;
+  for (const post of posts) {
+    const together = [...(shared ?? []), post];
+    const fits =
+      together.length <= POSTS_PER_REQUEST >> failures &&
+      together.flatMap(({ texts }) => texts).length <= textsAfter(failures) &&
+      together.reduce((sum, each) => sum + length(each), 0) <= MODEL_CHARS;
+    if (length(post) > LONG_POST_CHARS) batches.push([post]);
+    else if (shared && fits) shared.push(post);
+    else batches.push((shared = [post]));
+  }
+  return batches;
+}
+
+async function sendPosts(posts: readonly Post[]): Promise<void> {
+  const { target, source, settings } = posts[0]!;
+  const now = generation;
+  let wanted: Post[] = [];
+  try {
+    const answers = await inTurn(() => {
+      wanted = posts.filter(({ jobs }) => jobs.some((job) => job.isWanted()));
+      return wanted.length > 0 && (() => request(wanted.flatMap(({ texts }) => texts), target, source, settings));
+    }, posts);
+    if (now !== generation) throw new Dropped();
+    let from = 0;
+    for (const { texts, resolve } of wanted) {
+      const results = answers.slice(from, (from += texts.length)).map(({ translated, sourceLanguage }, index) => ({
+        t: translated,
+        s: isKnown(sourceLanguage) ? sourceLanguage : (languageByScript(texts[index]!) ?? sourceLanguage),
+      }));
+      const key = wanted.length === 1 ? postKey(texts) : screenKey(texts);
+      setCached(key, target, settings.preferredProvider, JSON.stringify(results));
+      resolve(results);
+    }
+    for (const post of posts) if (!wanted.includes(post)) post.reject(new Dropped());
+  } catch (error) {
+    for (const post of posts) if (!wanted.includes(post)) post.reject(new Dropped());
+    if (wanted.length > 1 && now === generation && isBadAnswer(error)) {
+      // One post made the answer unusable. Halving finds it without holding up the rest.
+      void sendPosts(wanted.slice(0, wanted.length >> 1));
+      void sendPosts(wanted.slice(wanted.length >> 1));
+      return;
+    }
+    for (const post of wanted) post.reject(error);
+  }
+}
+
+/** The model answered, but not with one translation per text; asking for less can help. */
+const isBadAnswer = (error: unknown): boolean =>
+  /model response|response shape|response was incomplete|mismatched batch|empty translation|returned no text/.test(
+    String(error),
+  );
 
 interface StoredResult {
   t: string;
@@ -300,8 +386,16 @@ interface StoredResult {
 /** A text is one line, so line breaks keep two posts from sharing a key. */
 const postKey = (texts: readonly string[]): string => `\u0001${texts.join("\n")}`;
 
+/** The same, for an answer that is only good on this screen. Tracking parameters are not part of it. */
+function screenKey(texts: readonly string[]): string {
+  const { origin, pathname, hash } = new URL(location.href);
+  return `\u0002${origin}${pathname}${hash}${postKey(texts)}`;
+}
+
 function readPost(texts: readonly string[], target: string, settings: Settings): StoredResult[] | undefined {
-  const cached = getCached(postKey(texts), target, settings.preferredProvider);
+  const cached =
+    getCached(postKey(texts), target, settings.preferredProvider) ??
+    getCached(screenKey(texts), target, settings.preferredProvider);
   if (cached === undefined) return undefined;
   try {
     const stored: unknown = JSON.parse(cached);
@@ -334,7 +428,7 @@ async function request(
 }
 
 let open = 0;
-const waiting: { start: () => void; drop: () => void }[] = [];
+const waiting: { start: () => void; drop: () => void; isVisible: () => boolean }[] = [];
 
 /** Drops what has not been sent yet. */
 export function dropWaiting(): void {
@@ -342,7 +436,10 @@ export function dropWaiting(): void {
 }
 
 /** Waits for a free slot, then runs what `prepare` hands over, or drops it if it declines. */
-function inTurn<T>(prepare: () => false | (() => Promise<T>)): Promise<T> {
+function inTurn<T>(
+  prepare: () => false | (() => Promise<T>),
+  content: readonly { jobs: readonly Job[] }[],
+): Promise<T> {
   return new Promise((resolve, reject) => {
     const drop = (): void => reject(new Dropped());
     const start = (): void => {
@@ -356,13 +453,17 @@ function inTurn<T>(prepare: () => false | (() => Promise<T>)): Promise<T> {
           startNext();
         });
     };
-    waiting.push({ start, drop });
+    const isVisible = (): boolean => content.some(({ jobs }) => jobs.some((job) => job.isVisible()));
+    waiting.push({ start, drop, isVisible });
     startNext();
   });
 }
 
 function startNext(): void {
-  while (open < MAX_OPEN_REQUESTS && waiting.length > 0) waiting.shift()!.start();
+  while (open < MAX_OPEN_REQUESTS && waiting.length > 0) {
+    const visible = waiting.length > 1 ? waiting.findIndex(({ isVisible }) => isVisible()) : 0;
+    waiting.splice(Math.max(visible, 0), 1)[0]!.start();
+  }
 }
 
 /** Splits into runs that fit one request. */
