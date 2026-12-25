@@ -1,9 +1,9 @@
 {
   "name": "social-translator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Browser extension for inline translation on social, mail, and document sites using Google, OpenAI-compatible, or ChatGPT Codex.",
+  "description": "Inline translation on 20 social, mail, and document sites in Firefox and Chrome using Google, OpenAI-compatible, or Codex engines.",
   "scripts": {
     "build": "bun run scripts/build.ts",
     "dev": "bun run scripts/build.ts --watch",

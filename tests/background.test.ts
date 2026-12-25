@@ -340,7 +340,7 @@ describe("background message handling", () => {
       keptOpen: true,
       reply: { ok: true, value: [{ id: "gpt-6.3-astra", supportedEfforts: ["high"] }] },
     });
-    expect(calls[0]!.url).toBe("https://chatgpt.com/backend-api/codex/models?client_version=0.1.0");
+    expect(calls[0]!.url).toBe("https://chatgpt.com/backend-api/codex/models?client_version=0.2.0");
     expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer access-models");
 
     const fromTab = await send({ kind: "codex-models" }, tabSender);

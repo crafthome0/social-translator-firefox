@@ -463,7 +463,7 @@ describe("codex model list", () => {
     );
     const models = await listCodexModels();
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe("https://chatgpt.com/backend-api/codex/models?client_version=0.1.0");
+    expect(calls[0]!.url).toBe("https://chatgpt.com/backend-api/codex/models?client_version=0.2.0");
     expect(calls[0]!.init.method).toBe("GET");
     const headers = calls[0]!.init.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer access-token-1");

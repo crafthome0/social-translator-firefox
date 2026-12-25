@@ -162,7 +162,7 @@ export async function listModels(timeoutMs = MODELS_TIMEOUT_MS): Promise<OpenAiM
 
 async function getModels(tokens: CodexTokens, timeoutMs: number): Promise<Response> {
   const manifest = (ext().runtime as { getManifest?: () => { version?: string } }).getManifest?.();
-  const version = manifest?.version ?? "0.1.0";
+  const version = manifest?.version ?? "0.2.0";
   const url = `${CODEX_API_BASE}/models?client_version=${encodeURIComponent(version)}`;
   try {
     return await fetchWithTimeout(

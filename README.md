@@ -32,6 +32,13 @@ bun run check-build
 
 Two builds are generated: `dist/firefox/` and `dist/chrome/`. `bun run dev` rebuilds both when files change.
 
+### Release ZIPs
+
+Releases provide a Firefox ZIP and a Chrome ZIP. Download the ZIP for your browser, extract it to a folder, then load it:
+
+- **Firefox**: open `about:debugging`, select **This Firefox**, click **Load Temporary Add-on**, and select `manifest.json` in the extracted Firefox ZIP folder.
+- **Chrome**: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the extracted Chrome ZIP folder.
+
 ### Load in Firefox
 
 1. Open `about:debugging` in Firefox and select **This Firefox**.
@@ -99,6 +106,13 @@ bun run check-build
 ```
 
 `dist/firefox/`와 `dist/chrome/` 두 빌드가 생성됩니다. `bun run dev`는 파일이 바뀔 때 둘 다 다시 빌드합니다.
+
+### 릴리스 ZIP
+
+릴리스에는 Firefox ZIP과 Chrome ZIP이 각각 있습니다. 사용하는 브라우저의 ZIP을 내려받아 폴더에 압축을 푼 뒤 불러옵니다.
+
+- **Firefox**: `about:debugging`에서 **This Firefox**를 선택하고 **Load Temporary Add-on**을 눌러 압축을 푼 Firefox ZIP 폴더의 `manifest.json`을 선택합니다.
+- **Chrome**: `chrome://extensions`에서 **개발자 모드**를 켜고 **압축해제된 확장 프로그램을 로드**를 눌러 압축을 푼 Chrome ZIP 폴더를 선택합니다.
 
 ### Firefox에서 사용
 
