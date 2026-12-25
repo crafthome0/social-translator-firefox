@@ -174,6 +174,16 @@ export const FIXTURES: Fixture[] = [
   },
   {
     id: "yahoojapan",
+    url: "https://www.yahoo.co.jp/",
+    evidence: "seen",
+    html: `<form role="search"><input type="search" name="p" value="書きかけの検索"></form>
+      <ul><li><a class="yMWCYupQNdgppL-NV6sMi" href="https://shopping.yahoo.co.jp/"><span>ショッピング</span></a></li></ul>
+      <article><a class="yMWCYupQNdgppL-NV6sMi" href="https://news.yahoo.co.jp/pickup/6607615"><div><h1 class="_3cl937Zpn1ce8mDKd5kp7u"><span class="fQMqQTGJTbIMxjQwZA2zk">後発地震注意情報 呼びかけ終了</span></h1><span><svg role="img" aria-label="コメント数"></svg>142</span></div></a></article>
+      <article><a href="https://news.yahoo.co.jp/articles/5ddc/images/000"><h1><span>聖夜を彩る</span></h1><p><time>12/25(金) 6:01</time></p><cite>琉球新報</cite></a></article>`,
+    sent: ["後発地震注意情報 呼びかけ終了", "聖夜を彩る", "琉球新報"],
+  },
+  {
+    id: "yahoojapan",
     url: "https://search.yahoo.co.jp/search?p=1",
     evidence: "seen",
     html: `<form role="search" class="SearchBox__form"><input class="SearchBox__searchInput" name="p" type="search" value="東京 観光"></form>

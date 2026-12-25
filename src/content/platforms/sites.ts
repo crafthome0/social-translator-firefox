@@ -141,9 +141,9 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   }),
   defineSite({
     id: "yahoojapan",
-    hosts: ["news.yahoo.co.jp", "search.yahoo.co.jp"],
+    hosts: ["www.yahoo.co.jp", "yahoo.co.jp", "news.yahoo.co.jp", "search.yahoo.co.jp"],
     rules: [
-      // Seen on News: headlines, whose classes are build hashes while their links are not.
+      // Seen on the front page and News: headlines, whose classes are build hashes while their links are not.
       {
         kind: "post",
         selector:
