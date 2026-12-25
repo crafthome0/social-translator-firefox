@@ -9,7 +9,7 @@ import {
   uninstallStyles,
   type Replacement,
 } from "./inplace";
-import { createBelowReplacement } from "./below";
+import { keepAtEnd } from "./scroll";
 import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
 import { EDITOR_ATTRIBUTES, isBeingEdited, isEditable } from "./safety";
 import { dropWaiting, Dropped, forgetRequests, lookUp, translate, type Job, type Output } from "./translator";
@@ -185,13 +185,7 @@ function queueScan(): void {
   }, SCAN_DEBOUNCE_MS);
 }
 
-const observer = new MutationObserver(() => {
-  // A block below a message the client has just taken away would be left standing there.
-  if (adapter.display === "below") {
-    for (const ref of live.keys()) if (ref.deref()?.body.isConnected === false) ref.deref()?.revert();
-  }
-  queueScan();
-});
+const observer = new MutationObserver(queueScan);
 let observed: HTMLElement | null = null;
 
 function attach(): void {
@@ -251,12 +245,8 @@ interface Entry {
 function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet<HTMLElement> } = {}): void {
   // A single-page app can leave the part of the site that is supported.
   if (!isActive() || !adapter.matches(new URL(location.href))) return;
-  const { display } = adapter;
-  if (display === "overlay") renderLayer();
-  // Nothing below an edited message is right any more, even before anything is translated anew.
-  if (display === "below") {
-    for (const ref of live.keys()) if (ref.deref()?.isApplied() && ref.deref()?.isStale()) ref.deref()?.revert();
-  }
+  const overlay = adapter.display === "overlay";
+  if (overlay) renderLayer();
   if (showingOriginal || (settings.translateMode === "manual" && !pressed && !only)) return;
   watchInnerRoots();
   for (const ref of live.keys()) if (!ref.deref()) live.delete(ref);
@@ -272,8 +262,8 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   }
 
   // Every read comes before the first write, or each target would force a new layout.
-  // Documents, mail and chats are private: only what is being read is sent.
-  const margin = display || pressed ? 0 : NEAR_MARGIN;
+  // Documents and mail are private: only what is being read is sent.
+  const margin = overlay || pressed ? 0 : NEAR_MARGIN;
   const near = adapter
     .findTargets(root)
     .filter(
@@ -287,7 +277,7 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   const stale = outermost(near).filter(({ container, body }) => {
     const existing = replacements.get(container);
     // Never a block the user is still typing.
-    return (!existing || existing.isStale()) && !(display === "overlay" && isBeingEdited(body));
+    return (!existing || existing.isStale()) && !(overlay && isBeingEdited(body));
   });
 
   // What the reader sees is packed and sent before what is only nearby.
@@ -328,9 +318,9 @@ function replace(target: Target, insist: boolean): Replacement | null {
   // replacement is rebuilt against the current text nodes. Cached segments make
   // this free for the part that was already translated.
   const replacement =
-    adapter.display === "overlay" ? createOverlayReplacement(target.body, target)
-    : adapter.display === "below" ? createBelowReplacement(target.body, target)
-    : createReplacement(container, target.body, {
+    adapter.display === "overlay"
+      ? createOverlayReplacement(target.body, target)
+      : createReplacement(container, target.body, {
         toggle: target.toggleable === true,
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
@@ -431,7 +421,9 @@ function show(current: readonly Entry[], entries: readonly Entry[], outputs: rea
     const share = outputs.slice(from, (from += segments.length));
     // All null: already in the reader's language, or in one they do not want translated.
     if (!current.includes(entry) || share.every((output) => output === null)) continue;
-    entry.replacement.apply(share.map((output, index) => output ?? segments[index] ?? ""));
+    const apply = (): void => entry.replacement.apply(share.map((output, index) => output ?? segments[index] ?? ""));
+    if (adapter.isChat) keepAtEnd(entry.target.body, apply);
+    else apply();
   }
   syncControls();
 }

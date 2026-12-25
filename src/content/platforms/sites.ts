@@ -9,9 +9,8 @@ import type { PlatformAdapter } from "./types";
  * unverified, because the screen needs a login or sat behind a captcha.
  *
  * Text is swapped in place unless the page could feed it back into something the
- * user sends or saves. Editable documents and webmail, whose reply quoting could not be
- * checked, use the overlay. Telegram, where both web clients build a quote reply from
- * the DOM text, gets each translation below its message.
+ * user saves or sends unseen: editable documents, and webmail, whose reply quoting could
+ * not be checked. Those use the overlay.
  */
 export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
@@ -234,8 +233,10 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "telegram",
     hosts: ["web.telegram.org"],
-    display: "below",
-    // Source: morethanwords/tweb (/k) and Ajaxy/telegram-tt (/a).
+    isChat: true,
+    // Source: morethanwords/tweb (/k) and Ajaxy/telegram-tt (/a). Both fill the box for
+    // editing a message from its data, but build a quote reply from the text on screen,
+    // so quoting a translated message quotes the translation. The user chose that.
     rules: [{ kind: "post", selector: ".bubble .message, .Message .text-content" }],
     ignore: ".time, .reactions, .MessageMeta, .Reactions",
   }),

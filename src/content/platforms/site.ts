@@ -20,12 +20,14 @@ export interface SiteSpec {
   shadowHosts?: string;
   display?: PlatformAdapter["display"];
   readEditable?: boolean;
+  isChat?: boolean;
 }
 
 export function defineSite(spec: SiteSpec): PlatformAdapter {
   return {
     id: spec.id,
     ...(spec.display ? { display: spec.display } : {}),
+    ...(spec.isChat ? { isChat: true } : {}),
 
     matches: ({ hostname }) =>
       spec.hosts.some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)),
