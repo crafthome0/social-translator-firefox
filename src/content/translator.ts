@@ -45,6 +45,7 @@ let generation = 0;
 export function forgetRequests(): void {
   generation += 1;
   asked.clear();
+  askedPosts.clear();
   dropWaiting();
 }
 
@@ -54,16 +55,20 @@ const isModel = (settings: Settings): boolean =>
 /** Everything answered without a request, or undefined if something has to be asked. */
 export function lookUp(job: Job, settings: Settings): Output[] | undefined {
   const outputs = isModel(settings)
-    ? chunk(job.texts).flatMap((texts) => lookUpPost(texts, job.hint, settings) ?? [undefined])
+    ? chunk(job.texts).map((texts) => lookUpPart(texts, 0, job, settings))
     : job.texts.map((text) => lookUpText(text, job.hint, settings));
-  return outputs.every((output) => output !== undefined) ? outputs : undefined;
+  return outputs.every((output) => output !== undefined) ? (outputs.flat() as Output[]) : undefined;
 }
 
 export async function translate(job: Job, settings: Settings): Promise<Output[]> {
   if (!isModel(settings)) return Promise.all(job.texts.map((text) => askText(text, job, settings)));
-  const chunks = await Promise.all(chunk(job.texts).map((texts) => askPost(texts, job, settings)));
-  return chunks.flat();
+  const parts = await Promise.all(chunk(job.texts).map((texts) => askPart(texts, 0, job, settings)));
+  return parts.flat();
 }
+
+/** Texts per request after so many failures: 40, 10, 2, 1. */
+const textsAfter = (failures: number): number => Math.max(1, MAX_TEXTS >> (2 * failures));
+const SMALLEST_AFTER = 3;
 
 // --- Google: one text at a time, whichever post it is in ---
 
@@ -104,7 +109,7 @@ function keep(text: string, target: string, result: TranslateResult, settings: S
   return result.translated;
 }
 
-const isKnown = (language: string): boolean => language !== "und" && language !== "auto" && language !== "";
+const isKnown = (language: string): boolean => !["und", "auto", ""].includes(baseTag(language));
 
 interface Question {
   text: string;
@@ -154,8 +159,7 @@ function sendCollected(): void {
     else groups.set(key, [item]);
   }
   for (const items of groups.values()) {
-    const most = Math.max(1, MAX_TEXTS >> (2 * items[0]!.job.failures));
-    for (const batch of chunk(items, most, ({ text }) => text)) void sendBatch(batch);
+    for (const batch of chunk(items, textsAfter(items[0]!.job.failures), ({ text }) => text)) void sendBatch(batch);
   }
 }
 
@@ -175,6 +179,25 @@ async function sendBatch(batch: readonly Item[]): Promise<void> {
 }
 
 // --- Language models: one post at a time ---
+
+/** Smaller parts nest inside larger ones, so one that once worked is found again. */
+const split = (texts: readonly string[], depth: number): string[][] =>
+  chunk(texts, textsAfter(depth), String, MAX_CHARS >> (2 * depth));
+
+function lookUpPart(texts: readonly string[], depth: number, job: Job, settings: Settings): Output[] | undefined {
+  const whole = lookUpPost(texts, job.hint, settings);
+  if (whole || texts.length === 1 || depth === SMALLEST_AFTER) return whole;
+  const parts = split(texts, depth + 1).map((part) => lookUpPart(part, depth + 1, job, settings));
+  return parts.every((part) => part !== undefined) ? parts.flat() : undefined;
+}
+
+async function askPart(texts: readonly string[], depth: number, job: Job, settings: Settings): Promise<Output[]> {
+  const known = lookUpPart(texts, depth, job, settings);
+  if (known) return known;
+  if (depth >= Math.min(job.failures, SMALLEST_AFTER) || texts.length === 1) return askPost(texts, job, settings);
+  const parts = await Promise.all(split(texts, depth + 1).map((part) => askPart(part, depth + 1, job, settings)));
+  return parts.flat();
+}
 
 function lookUpPost(texts: readonly string[], hint: string | undefined, settings: Settings): Output[] | undefined {
   const guesses = texts.map((text) => hint ?? languageByScript(text));
@@ -223,15 +246,43 @@ function overridden(
     }));
 }
 
-async function askModel(
+/** Posts already asked for, so an equal one waits for the same answer. */
+const askedPosts = new Map<string, { jobs: Job[]; answer: Promise<StoredResult[]> }>();
+
+function askModel(
   texts: readonly string[],
   target: string,
   source: string | undefined,
   job: Job,
   settings: Settings,
 ): Promise<StoredResult[]> {
+  const key = [target, source ?? "", postKey(texts)].join("\u0000");
+  const same = askedPosts.get(key);
+  if (same) {
+    same.jobs.push(job);
+    return same.answer;
+  }
+  const jobs = [job];
+  const answer = sendPost(texts, target, source, jobs, settings);
+  askedPosts.set(key, { jobs, answer });
+  const forget = (): void => {
+    if (askedPosts.get(key)?.jobs === jobs) askedPosts.delete(key);
+  };
+  answer.then(forget, forget);
+  return answer;
+}
+
+async function sendPost(
+  texts: readonly string[],
+  target: string,
+  source: string | undefined,
+  jobs: readonly Job[],
+  settings: Settings,
+): Promise<StoredResult[]> {
   const now = generation;
-  const answers = await inTurn(() => job.isWanted() && (() => request(texts, target, source, settings)));
+  const answers = await inTurn(
+    () => jobs.some((job) => job.isWanted()) && (() => request(texts, target, source, settings)),
+  );
   if (now !== generation) throw new Dropped();
   const results = answers.map(({ translated, sourceLanguage }, index): StoredResult => ({
     t: translated,
@@ -319,13 +370,14 @@ function chunk<T = string>(
   items: readonly T[],
   most = MAX_TEXTS,
   textOf: (item: T) => string = String,
+  mostChars = MAX_CHARS,
 ): T[][] {
   const chunks: T[][] = [];
   let chars = 0;
   for (const item of items) {
     const last = chunks.at(-1);
     chars += textOf(item).length;
-    if (last && last.length < most && chars <= MAX_CHARS) last.push(item);
+    if (last && last.length < most && chars <= mostChars) last.push(item);
     else {
       chunks.push([item]);
       chars = textOf(item).length;

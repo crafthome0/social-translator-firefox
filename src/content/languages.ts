@@ -15,9 +15,9 @@ export function shouldSkip(sourceLanguage: string, settings: Settings): boolean 
   return base === baseTag(targetFor(sourceLanguage, settings));
 }
 
-/** `zh-Hant` and `zh` are the same language for skip purposes. */
+/** `zh-Hant`, `ZH_Hans` and `zh` are the same language for skip purposes. */
 export function baseTag(tag: string): string {
-  return tag.split("-")[0] ?? tag;
+  return tag.toLowerCase().split(/[-_]/)[0] ?? tag;
 }
 
 /** Whether the outcome for a text depends on knowing which language it is in. */

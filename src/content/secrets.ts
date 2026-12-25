@@ -6,9 +6,19 @@
  * counts as a code only next to a word that says so.
  */
 
+/** Says outright that a one-time code is near, so anything shaped like one is cut. */
 const CODE_WORD =
-  /인증 ?번호|인증 ?코드|보안 ?코드|확인 ?코드|로그인 ?코드|일회용|\bOTP\b|one-time|\b(?:verification|security|login|sign-in|confirmation|authentication|access|2fa) (?:code|pin)\b|\bcode (?:is|:)|\bcode:|\bpasscode\b|验证码|校验码|动态码|驗證碼|認証コード|確認コード|(?<!\p{L})код(?!\p{L})|(?<!\p{L})пароль/iu;
-const CODE = /(?<![\w-])(?:[A-Z]-)?\d{3,8}(?:[ -]\d{3,4})?(?![\w-])/g;
+  /인증 ?번호|인증 ?코드|보안 ?코드|확인 ?코드|로그인 ?코드|일회용|\bOTP\b|one-time|\b(?:verification|security|login|sign-in|confirmation|authentication|access|2fa) (?:code|pin)\b|\bpasscode\b|验证码|校验码|动态码|驗證碼|認証コード|確認コード|(?<!\p{L})код\p{L}* (?:подтвержд|безопасн|доступ|активац|авториз|вход|из )|(?<!\p{L})пароль/iu;
+const CODES: readonly RegExp[] = [
+  /(?<![\w-])(?:[A-Z]-)?\d{3,8}(?:[ -]\d{3,4})?(?![\w-])/g,
+  // Letters and digits mixed.
+  /(?<![\w-])(?=[a-z]*\d)(?=\d*[a-z])[a-z\d]{4,10}(?![\w-])/gi,
+  // Capitals alone could be any abbreviation, except where the code itself has to stand.
+  /(?<=(?:\bis|[:：]|는|은|为|是|は)\s*)[A-Z]{4,10}(?![\w-])/g,
+];
+/** "Code" alone is an everyday word: only what directly follows it is cut. */
+const PLAIN_CODE =
+  /(?<=(?<!\b(?:source|error|status|zip|postal|area|country|exit) )\bcode(?: is|\s*[:：])\s*|(?<!\p{L})код\s*[:：—-]?\s*)(?=[a-z]*\d)[a-z\d]{3,10}(?:[ -]\d{3,4})?(?![\w-])/giu;
 
 const BACKUP_WORD = /back-?up codes?|recovery codes?|백업 ?코드|복구 ?코드|备用码|恢复码|備用碼|резервн\p{L}* код/iu;
 const BACKUP_CODE = /(?<![\w-])[a-z0-9]{4,5}[ -][a-z0-9]{4,5}(?![\w-])/gi;
@@ -24,8 +34,11 @@ const ALWAYS: readonly RegExp[] = [
   /https?:\/\/[^\s?#]+[?#][!-~]+/gi,
   // API keys, session tokens: long, unbroken, letters and digits mixed.
   /(?<![\w.-])(?=[\w.-]*\d)(?=[\w.-]*[a-z])[\w.-]{20,}/gi,
+  // The same with the slashes and signs of base64, which take capitals to tell from a path.
+  /(?<![\w.+/=:-])(?=[\w.+/=-]*[a-z])(?=[\w.+/=-]*[A-Z])(?=[\w.+/=-]*\d)[\w.+/=-]{24,}/g,
   // Card numbers.
   /(?<!\d)(?:\d{4}[ -]){3}\d{1,4}(?!\d)/g,
+  /(?<!\d)3\d{3}[ -]\d{6}[ -]\d{5}(?!\d)/g,
   // Phones: international, grouped, and Chinese and Korean mobiles written solid.
   /\+\d[\d ().-]{7,}\d/g,
   /(?<![\d-])\(?\d{2,4}\)?[ -]\d{3,4}[ -]\d{4}(?![\d-])/g,
@@ -36,12 +49,26 @@ const ALWAYS: readonly RegExp[] = [
 const PASSWORD =
   /(?:password|passwd|\bpwd\b|passphrase|비밀 ?번호|암호|密码|密碼|口令|パスワード|(?<!\p{L})пароль)(\s*[:：=]\s*|\s*(?:is|은|는|是|为|は)?\s+|(?:是|为|は))(?=([!-~]{4,}))/giu;
 
-/** A whole text that is nothing but a password or a backup code. */
-const ALONE = [
-  /^(?=.*[a-z])(?=.*\d)(?=.*[^\w\s])[!-~]{6,}$/i,
-  /^(?=.*[a-z])(?=.*\d)[a-z0-9]{4,5}[ -][a-z0-9]{4,5}$/,
-  /^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{4,5}[ -][A-Z0-9]{4,5}$/,
-];
+/** A password standing alone, as beside its label in another element. */
+const LONE_PASSWORD = /^(?=.*[a-z])(?=.*\d)(?=.*[^\w\s])[!-~]{6,}$/i;
+
+/** Backup codes standing alone: groups of one letter case, at least half of them with digits. */
+function isCodeList(line: string): boolean {
+  const list = line.replace(/^\d{1,2}[.)]\s*/, "");
+  if (!/^(?:[a-z\d]{4,5}(?:[ -]+|$)){2,}$/.test(list) && !/^(?:[A-Z\d]{4,5}(?:[ -]+|$)){2,}$/.test(list)) return false;
+  const groups = list.split(/[ -]+/);
+  return /[a-z]/i.test(list) && groups.filter((group) => /\d/.test(group)).length * 2 >= groups.length;
+}
+
+/** A card network's prefix and the check digit, which an order number rarely has both of. */
+function isCardNumber(digits: string): boolean {
+  if (!/^(?:2[2-7]|3[4-7]|4|5[1-5]|6)/.test(digits)) return false;
+  const sum = [...digits].reverse().reduce((total, digit, index) => {
+    const value = Number(digit) * (index % 2 === 1 ? 2 : 1);
+    return total + (value > 9 ? value - 9 : value);
+  }, 0);
+  return sum % 10 === 0;
+}
 
 export interface Piece {
   text: string;
@@ -49,14 +76,18 @@ export interface Piece {
 }
 
 export function splitSecrets(line: string): Piece[] {
-  if (ALONE.some((shape) => shape.test(line.trim()))) return [{ text: line, secret: true }];
+  if (LONE_PASSWORD.test(line.trim()) || isCodeList(line.trim())) return [{ text: line, secret: true }];
 
   const spans: [start: number, end: number][] = [];
   const cut = (pattern: RegExp): void => {
     for (const match of line.matchAll(pattern)) spans.push([match.index, match.index + match[0].length]);
   };
   ALWAYS.forEach(cut);
-  if (CODE_WORD.test(line)) cut(CODE);
+  cut(PLAIN_CODE);
+  if (CODE_WORD.test(line)) CODES.forEach(cut);
+  for (const { 0: digits, index } of line.matchAll(/(?<![\d.,])\d{13,19}(?![\d.,])/g)) {
+    if (isCardNumber(digits)) spans.push([index, index + digits.length]);
+  }
   if (BACKUP_WORD.test(line)) cut(BACKUP_CODE);
   if (PHONE_WORD.test(line)) cut(LONG_NUMBER);
   for (const match of line.matchAll(PASSWORD)) {

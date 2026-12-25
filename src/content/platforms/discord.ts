@@ -224,6 +224,8 @@ function findEmbeds(container: HTMLElement): Target[] {
       const anchor = block.closest<HTMLElement>('[class*="embed"]') ?? block;
       for (const leaf of [block, ...block.querySelectorAll<HTMLElement>("*")]) {
         if (seen.has(leaf) || leaf.closest(NAME_DECOY_SELECTOR) || !hasOwnText(leaf)) continue;
+        // An author's name is a button too, but it answers to the names setting.
+        if (leaf.closest(NAME_SELECTORS.join(","))) continue;
         seen.add(leaf);
         targets.push({
           kind: "post",
@@ -302,7 +304,14 @@ function findPopouts(): Target[] {
   const targets: Target[] = [];
   const seen = new Set<HTMLElement>();
   for (const layer of document.querySelectorAll<HTMLElement>(POPOUT_SELECTOR)) {
-    const names = findNames(layer);
+    // The leaves, not the header: measured, the header's own text is
+    // "大号商大号商 — 6" — the visible role name plus a hidden copy plus the
+    // member count, so translating it as one string would swallow all three.
+    const headers = [...layer.querySelectorAll<HTMLElement>(POPOUT_HEADER_SELECTOR)]
+      .flatMap((header) => [...header.querySelectorAll<HTMLElement>("*")])
+      .filter((leaf) => !leaf.closest(NAME_DECOY_SELECTOR) && hasOwnText(leaf))
+      .map((leaf): Target => ({ kind: "name", container: leaf, body: leaf, toggleable: false }));
+    const names = [...findNames(layer), ...headers];
     targets.push(...names);
     // Claimed even while names are off, or they would come back below as prose.
     for (const { body } of names) seen.add(body);
@@ -312,15 +321,6 @@ function findPopouts(): Target[] {
       if (seen.has(leaf) || leaf.closest(NAME_DECOY_SELECTOR) || !hasOwnText(leaf)) continue;
       seen.add(leaf);
       targets.push({ kind: "post", container: leaf, body: leaf, toggleable: false });
-    }
-    for (const header of layer.querySelectorAll<HTMLElement>(POPOUT_HEADER_SELECTOR)) {
-      // The leaves, not the header: measured, the header's own text is
-      // "大号商大号商 — 6" — the visible role name plus a hidden copy plus the
-      // member count, so translating it as one string would swallow all three.
-      for (const leaf of header.querySelectorAll<HTMLElement>("*")) {
-        if (leaf.closest(NAME_DECOY_SELECTOR) || !hasOwnText(leaf)) continue;
-        targets.push({ kind: "name", container: leaf, body: leaf, toggleable: false });
-      }
     }
   }
   return targets;

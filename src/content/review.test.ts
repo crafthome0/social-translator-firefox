@@ -187,13 +187,20 @@ describe("private text", () => {
     ["Use token ghp_abcDEF1234567890abcDEF1234 for the API", "ghp_abcDEF1234567890abcDEF1234"],
     ["Reset here https://a.com/reset?token=abc123 within an hour", "token=abc123"],
     ["Card number 4111 1111 1111 1111 please", "4111 1111"],
+    ["인증번호는 A7K9M2 입니다 확인해 주세요", "A7K9M2"],
+    ["Your verification code is 4K9P2B and expires soon", "4K9P2B"],
+    ["Your security code is XKQPWM and expires soon", "XKQPWM"],
+    ["Ваш код: 7F3K2 никому не сообщайте", "7F3K2"],
+    ["카드는 4111111111111111 으로 결제했어요", "4111111111111111"],
+    ["Amex 3782 822463 10005 was charged today", "3782 822463 10005"],
+    ["The key wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY was leaked", "wJalrXUtnFEMI", "bPxRfiCYEXAMPLEKEY"],
   ] as [string, ...string[]][]) {
     test(line, async () => {
       expect((await secret(line, never)).length).toBeGreaterThan(3);
     });
   }
 
-  for (const line of ["P@ss!123", "abcd 1234", "wxyz-7788"]) {
+  for (const line of ["P@ss!123", "abcd 1234", "wxyz-7788", "abcd 1234 efgh 5678", "1. a1b2c-3d4e5", "A1B2 C3D4 E5F6"]) {
     test(`on its own: ${line}`, async () => {
       expect(await secret(line, [line])).toBe("");
     });
@@ -206,6 +213,20 @@ describe("private text", () => {
     "iPhone 17 Pro costs 1,250,000 won in 2026",
     "The code of conduct has 12 rules",
     "June 2025",
+    "The code is written in ES2022 and C99",
+    "Source code: 1200 lines changed today",
+    "It fails with error code: 5021 on start",
+    "订单号2026122412345678已经发货了",
+    "Our population is 1234567890123456 in this story",
+    "call back 2026",
+    "room for four 2026",
+    "See https://example.com/Docs2026/GettingStarted/Install for details",
+    "Windows 11 24H2 was released on 2024-10-01",
+    "GPT-5 beat 1024 players with 98.7% accuracy",
+    "I moved from A113 to B2077 last week",
+    "Call me maybe is a song from 2011",
+    "The password policy changed in 2026",
+    "Приходите в офис 4021 к 15:30",
   ]) {
     test(`ordinary numbers stay in the sentence: ${line}`, async () => {
       page = await openPage(PUBLIC, post(line));
@@ -241,6 +262,24 @@ describe("Discord's own screens", () => {
     page.close();
     page = await openPage(DISCORD, html, { settings: { kinds: { names: true } } });
     expect((await page.sent()).sort()).toEqual(["爱睡觉的小猫", "个人简介内容"].sort());
+  });
+
+  test("so do the role headers of a member list", async () => {
+    const html = `<div class="popout_a"><div class="membersGroupHeader_b"><span>大号商角色 — 6</span></div><div>其他内容文字</div></div>`;
+    page = await openPage(DISCORD, html);
+    expect(await page.sent()).toEqual(["其他内容文字"]);
+    page.close();
+    page = await openPage(DISCORD, html, { settings: { kinds: { names: true } } });
+    expect((await page.sent()).sort()).toEqual(["其他内容文字", "大号商角色 — 6"].sort());
+  });
+
+  test("and an author's name, which is a button as well", async () => {
+    const html = chat(message(1, "你好朋友们").replace("<div", `<h3><span class="username_c1" role="button">爱睡觉的小猫</span></h3><div`));
+    page = await openPage(DISCORD, html);
+    expect(await page.sent()).toEqual(["你好朋友们"]);
+    page.close();
+    page = await openPage(DISCORD, html, { settings: { kinds: { names: true } } });
+    expect((await page.sent()).sort()).toEqual(["你好朋友们", "爱睡觉的小猫"].sort());
   });
 
   test("nothing is read once the app leaves the channels", async () => {
@@ -316,6 +355,22 @@ describe("text that becomes an editor", () => {
     expect(await page.run<string>(`${comment}.textContent`)).toBe("번역:最难找的一集");
     expect(await page.run<string>(`(async () => { ${comment}.contentEditable = "true"; await null; return ${comment}.textContent; })()`)).toBe("最难找的一集");
   });
+
+  for (const [name, start] of [
+    ["contenteditable", `child.contentEditable = "true"`],
+    ["a role", `child.setAttribute("role", "textbox")`],
+  ] as const) {
+    test(`as one part of a translated text, by ${name}`, async () => {
+      page = await openPage("https://tieba.baidu.com/p/1", `<div class="d_post_content" id="body">开头的文字<p id="child">原文章节内容</p></div>`);
+      expect(await text("#body")).toBe("번역:开头的文字번역:原文章节内容");
+      // Typed as soon as the page hands control back, before any scan.
+      expect(await page.run<string>(`(async () => { ${start}; await null; child.firstChild.data += "修改"; return child.textContent; })()`)).toBe("原文章节内容修改");
+      await settle();
+      expect(await text("#child")).toBe("原文章节内容修改");
+      expect(await text("#body")).toBe("번역:开头的文字原文章节内容修改");
+      expect((await page.sent()).join()).not.toContain("修改");
+    });
+  }
 
   test("while its translation is pending", async () => {
     page = await openPage(PUBLIC, post("珍贵画面"), { replyDelay: 2000 });
@@ -479,6 +534,82 @@ describe("Telegraph, where the article being read is the editor itself", () => {
     await wait(900);
     expect(await page.sent()).toEqual(["第一段文字", "第二段文字"]);
     expect(await text("#doc")).toBe("修改后的草稿第二段文字");
+  });
+});
+
+test("Telegraph's panel goes when its author starts to edit", async () => {
+  page = await openPage(
+    "https://telegra.ph/x",
+    `<article><div id="doc" class="ql-editor" contenteditable="false"><p id="first">第一段文字</p></div></article>`,
+  );
+  expect(await page.panel()).toEqual(["번역:第一段文字"]);
+  expect(
+    await page.run<number>(`(async () => { doc.contentEditable = "true"; await null; return document.getElementById("social-translator-layer")?.shadowRoot.querySelectorAll("li").length ?? 0; })()`),
+  ).toBe(0);
+  await page.run(`first.textContent = "修改后的草稿"`);
+  await wait(900);
+  expect(await page.panel()).toEqual([]);
+  // Read again once the author is done.
+  await page.run(`doc.contentEditable = "false"`);
+  await wait(900);
+  expect(await page.panel()).toEqual(["번역:修改后的草稿"]);
+});
+
+describe("a language model's requests", () => {
+  const model = { preferredProvider: "openai-compatible" };
+  const later = (ms: number) =>
+    page.run(`(async () => { Date.now = ((now) => () => now + ${ms})(Date.now()); document.body.append(document.createElement("i")); ${SETTLE} })()`);
+
+  test("get smaller after a failure, and keep what already worked", async () => {
+    page = await openPage(PUBLIC, "", { settings: model });
+    const article = `<div class="article-content"><h1>标题文字</h1><article class="syl-article-base">${Array.from({ length: 44 }, (_, index) => `<p style="margin:0">第${index}段的正文</p>`).join("")}</article></div>`;
+    await page.run(`(async () => {
+      const send = browser.runtime.sendMessage;
+      browser.runtime.sendMessage = (m) => m.texts.length > 12 ? (requests.push(m), Promise.resolve({ ok: false, error: "too long" })) : send(m);
+      document.body.innerHTML = ${JSON.stringify(article)};
+      ${SETTLE}
+    })()`);
+    await later(6000);
+    expect(await page.run<number>(`document.body.textContent.split("번역:").length - 1`)).toBe(45);
+    const sizes = await page.run<number[]>(`requests.map(({ texts }) => texts.length)`);
+    expect(Math.max(...sizes)).toBe(40);
+    // The five beyond the first forty went through the first time and are not sent again.
+    expect(sizes.filter((size) => size === 5)).toHaveLength(1);
+    // Rebuilt by the page: everything comes from the cache, whatever sizes it was asked in.
+    const count = sizes.length;
+    await page.run(`(async () => { document.body.innerHTML = ${JSON.stringify(article)}; ${SETTLE} })()`);
+    expect(await page.run<number>("requests.length")).toBe(count);
+  });
+
+  test("are not repeated for equal posts on their way at once", async () => {
+    page = await openPage(PUBLIC, Array.from({ length: 6 }, (_, index) => post("同样的标题", `p${index}`)).join(""), { settings: model, replyDelay: 200 });
+    await wait(500);
+    expect(await page.sent()).toEqual(["同样的标题"]);
+    expect(await text("#p5")).toBe("번역:同样的标题");
+  });
+
+  test("a shared one survives the first post leaving the page", async () => {
+    page = await openPage(PUBLIC, "", { settings: { ...model }, replyDelay: 500 });
+    await page.run(`(async () => {
+      // Four slow ones fill every slot, so the shared text has to wait.
+      document.body.innerHTML = ${JSON.stringify(["甲一", "乙二", "丙三", "丁四"].map((words, index) => post(`${words}标题`, `slow${index}`)).join("") + post("同样的标题", "one") + post("同样的标题", "two"))};
+      ${SETTLE}
+      one.remove();
+    })()`);
+    await wait(1200);
+    expect(await text("#two")).toBe("번역:同样的标题");
+  });
+
+  test("answer in any letter case", async () => {
+    page = await openPage(PUBLIC, "", { settings: { ...model, sourceLanguages: ["ja", "zh"], targetOverrides: { ja: "en" } } });
+    await page.run(`(async () => {
+      window.answer = (text, { targetLanguage }) => ({ translated: targetLanguage + ":" + text, sourceLanguage: text.includes("の") ? "JA" : text.includes("新") ? "KO-KR" : "ZH_Hans" });
+      document.body.innerHTML = ${JSON.stringify(post("今日の天気") + post("OpenAI 新 모델", "ko") + post("珍贵画面", "zh"))};
+      ${SETTLE}
+    })()`);
+    expect(await text("#post")).toBe("en:今日の天気");
+    expect(await text("#ko")).toBe("OpenAI 新 모델");
+    expect(await text("#zh")).toBe("ko:珍贵画面");
   });
 });
 

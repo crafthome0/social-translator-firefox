@@ -196,11 +196,18 @@ function attach(): void {
 }
 
 // Runs before the user can type, so our text never reaches what they save.
-const editingObserver = new MutationObserver(() => {
-  // The overlay has put nothing into the page that would have to come out.
-  for (const ref of adapter.display === "overlay" ? [] : live.keys()) {
+const editingObserver = new MutationObserver((records) => {
+  const editors = new Set(records.map(({ target }) => target).filter(isEditable));
+  // The overlay has nothing to take out of the page. It only drops what the site's rules
+  // no longer cover, such as an article its author has begun to edit.
+  const shown = adapter.display === "overlay" ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
+  for (const ref of live.keys()) {
     const replacement = ref.deref();
-    if (replacement && isEditable(replacement.body)) replacement.revert();
+    if (!replacement) continue;
+    const { body } = replacement;
+    // One part of a text can become an editor, not only the whole of it.
+    const lost = shown ? !shown.has(body) : isEditable(body) || [...editors].some((editor) => body.contains(editor));
+    if (lost) replacement.revert();
   }
   queueScan();
 });
