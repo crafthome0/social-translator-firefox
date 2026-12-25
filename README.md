@@ -8,9 +8,12 @@ A browser extension that translates posts, messages, and documents inline on 14 
 
 ### Supported sites
 
-On by default: Discord, X, Douyin, Xiaohongshu, bilibili, 腾讯网 (`news.qq.com`, `new.qq.com`), Toutiao, VK.
+All 14 sites are on by default: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, 腾讯网 (`news.qq.com`, `new.qq.com`), Toutiao, Telegram Web, Weixin/QQ web, Mail.ru, VK, Tencent Docs, Notion. Turn any site off in the popup; disabled sites and text kinds are left alone.
 
-Off by default because they hold private messages or documents: Telegram Web, Weixin/QQ web, Mail.ru, Tencent Docs, Notion, KOOK. Turn each site on or off in the popup.
+### Translation mode
+
+- **Auto translate** (default): text on enabled sites is translated automatically, including new posts, content after navigation, and expanded posts.
+- **Translate on click**: nothing is sent to the engine until you press the translate button. The button uses the same design as the original/translation toggle.
 
 ### Requirements
 
@@ -73,9 +76,12 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 
 ### 지원 사이트
 
-기본 켜짐: Discord, X, Douyin, Xiaohongshu, bilibili, 腾讯网(`news.qq.com`, `new.qq.com`), Toutiao, VK.
+14개 사이트 모두 기본 켜짐입니다: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, 腾讯网(`news.qq.com`, `new.qq.com`), Toutiao, Telegram Web, Weixin/QQ 웹, Mail.ru, VK, Tencent Docs, Notion. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다.
 
-개인 메시지나 문서가 있어 기본 꺼짐: Telegram Web, Weixin/QQ 웹, Mail.ru, Tencent Docs, Notion, KOOK. 팝업에서 사이트별로 켜고 끌 수 있습니다.
+### 번역 방식
+
+- **자동 번역**(기본): 켠 사이트의 글을 새로 뜨는 글, 화면 이동 뒤 글, 펼친 글까지 자동으로 번역합니다.
+- **누를 때만 번역**: 번역 버튼을 누르기 전에는 글을 번역 엔진으로 보내지 않습니다. 버튼은 기존 원문/번역 전환 버튼과 같은 디자인입니다.
 
 ### 요구 사항
 

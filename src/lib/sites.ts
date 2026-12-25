@@ -2,8 +2,7 @@
  * Every supported site: the id stored in settings, the URL patterns the manifest
  * matches, and whether it is on by default.
  *
- * Mail, messenger, and document sites hold private conversations and files, so
- * their content is sent to a translation engine only after the user opts in.
+ * Every site is on by default; turning a site off in the popup is respected.
  */
 
 export type SiteId =
@@ -27,7 +26,7 @@ export interface SiteInfo {
   label: string;
   /** Manifest match patterns for the content script. */
   matches: readonly string[];
-  /** Personal content sites default off. */
+  /** On unless the user turns the site off. */
   defaultEnabled: boolean;
 }
 
@@ -42,7 +41,7 @@ export const SITES: readonly SiteInfo[] = [
     matches: ["https://www.bilibili.com/*", "https://t.bilibili.com/*"],
     defaultEnabled: true,
   },
-  { id: "kook", label: "KOOK", matches: ["https://www.kookapp.cn/*"], defaultEnabled: false },
+  { id: "kook", label: "KOOK", matches: ["https://www.kookapp.cn/*"], defaultEnabled: true },
   {
     id: "qqnews",
     label: "腾讯网",
@@ -55,7 +54,7 @@ export const SITES: readonly SiteInfo[] = [
     matches: ["https://www.toutiao.com/*", "https://m.toutiao.com/*"],
     defaultEnabled: true,
   },
-  { id: "telegram", label: "Telegram Web", matches: ["https://web.telegram.org/*"], defaultEnabled: false },
+  { id: "telegram", label: "Telegram Web", matches: ["https://web.telegram.org/*"], defaultEnabled: true },
   {
     id: "weixin",
     label: "Weixin / QQ 웹",
@@ -66,13 +65,13 @@ export const SITES: readonly SiteInfo[] = [
       "https://web.wechat.com/*",
       "https://web.weixin.qq.com/*",
     ],
-    defaultEnabled: false,
+    defaultEnabled: true,
   },
   {
     id: "mailru",
     label: "Mail.ru",
     matches: ["https://e.mail.ru/*", "https://mail.ru/*"],
-    defaultEnabled: false,
+    defaultEnabled: true,
   },
   {
     id: "vk",
@@ -80,12 +79,12 @@ export const SITES: readonly SiteInfo[] = [
     matches: ["https://vk.com/*", "https://m.vk.com/*", "https://vk.ru/*"],
     defaultEnabled: true,
   },
-  { id: "tencentdocs", label: "Tencent Docs", matches: ["https://docs.qq.com/*"], defaultEnabled: false },
+  { id: "tencentdocs", label: "Tencent Docs", matches: ["https://docs.qq.com/*"], defaultEnabled: true },
   {
     id: "notion",
     label: "Notion",
     matches: ["https://www.notion.so/*", "https://notion.so/*"],
-    defaultEnabled: false,
+    defaultEnabled: true,
   },
 ];
 

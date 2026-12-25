@@ -49,14 +49,8 @@ describe("sites", () => {
     expect(SITE_MATCHES.some((pattern) => pattern.includes("<all_urls>"))).toBe(false);
   });
 
-  test("private sites default off, public sites default on", () => {
-    const byId = Object.fromEntries(SITES.map((site) => [site.id, site.defaultEnabled]));
-    for (const id of ["telegram", "weixin", "mailru", "tencentdocs", "notion", "kook"]) {
-      expect(byId[id]).toBe(false);
-    }
-    for (const id of ["discord", "x", "douyin", "xiaohongshu", "bilibili", "qqnews", "toutiao", "vk"]) {
-      expect(byId[id]).toBe(true);
-    }
+  test("all 14 sites default on", () => {
+    for (const site of SITES) expect(site.defaultEnabled).toBe(true);
   });
 });
 
@@ -64,7 +58,8 @@ describe("settings", () => {
   test("defaults include all sites and engine fields", async () => {
     const settings = await loadSettings();
     expect(Object.keys(settings.perSite).sort()).toEqual([...SITE_IDS].sort());
-    expect(settings.perSite.notion).toBe(false);
+    expect(settings.perSite.notion).toBe(true);
+    expect(settings.translateMode).toBe("auto");
     expect(settings.preferredProvider).toBe("google-free");
     expect(settings.openaiBaseUrl).toBe("");
     expect(settings.openaiModel).toBe("");
@@ -75,14 +70,25 @@ describe("settings", () => {
     sync.data.settings = {
       preferredProvider: "google-official",
       googleApiKey: "secret-legacy-key",
-      perSite: { discord: false, x: true },
+      perSite: { discord: false, x: true, telegram: false },
     };
     const settings = await loadSettings();
     expect(settings.preferredProvider).toBe("google-official");
     expect(settings.perSite.discord).toBe(false);
-    expect(settings.perSite.notion).toBe(false);
+    expect(settings.perSite.telegram).toBe(false);
+    expect(settings.perSite.notion).toBe(true);
     expect(settings.perSite.vk).toBe(true);
+    expect(settings.translateMode).toBe("auto");
     expect("googleApiKey" in settings).toBe(false);
+  });
+
+  test("validates translateMode and persists manual mode", async () => {
+    sync.data.settings = { translateMode: "bogus" };
+    expect((await loadSettings()).translateMode).toBe("auto");
+    await saveSettings({ translateMode: "manual" });
+    expect((await loadSettings()).translateMode).toBe("manual");
+    await saveSettings({ translateMode: "auto" });
+    expect((await loadSettings()).translateMode).toBe("auto");
   });
 
   test("rejects unknown providers and keeps new provider ids", async () => {

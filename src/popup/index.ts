@@ -2,7 +2,7 @@ import { ext } from "../lib/browser";
 import { clearCache, pruneCache, readCacheStats } from "../lib/cache";
 import { codexLoginStart, codexLogout, codexStatus } from "../lib/messages";
 import { loadSecrets, saveSecrets } from "../lib/secrets";
-import { loadSettings, saveSettings, type Settings } from "../lib/settings";
+import { isTranslateMode, loadSettings, saveSettings, type Settings } from "../lib/settings";
 import { SITES, SITE_MATCHES } from "../lib/sites";
 import { CODEX_ORIGINS, type CodexStatus } from "../lib/translate/codex-auth";
 import { originPattern } from "../lib/translate/endpoint";
@@ -30,6 +30,7 @@ function el<T extends HTMLElement>(id: string): T {
 
 const enabled = el<HTMLInputElement>("enabled");
 const target = el<HTMLSelectElement>("target");
+const translateMode = el<HTMLSelectElement>("translate-mode");
 const provider = el<HTMLSelectElement>("provider");
 const googleApiKey = el<HTMLInputElement>("google-api-key");
 const openaiBaseUrl = el<HTMLInputElement>("openai-base-url");
@@ -70,6 +71,7 @@ const settings = await loadSettings();
 const secrets = await loadSecrets();
 enabled.checked = settings.enabled;
 target.value = settings.targetLanguage;
+translateMode.value = settings.translateMode;
 provider.value = settings.preferredProvider;
 googleApiKey.value = secrets.googleApiKey;
 openaiApiKey.value = secrets.openaiApiKey;
@@ -191,6 +193,9 @@ function debouncedInput(input: HTMLInputElement, run: () => void): void {
 enabled.addEventListener("change", () => void persist({ enabled: enabled.checked }));
 target.addEventListener("change", () => {
   void persist({ targetLanguage: target.value, skipLanguages: [target.value] });
+});
+translateMode.addEventListener("change", () => {
+  if (isTranslateMode(translateMode.value)) void persist({ translateMode: translateMode.value });
 });
 provider.addEventListener("change", () => {
   void persist({ preferredProvider: provider.value as ProviderId });
