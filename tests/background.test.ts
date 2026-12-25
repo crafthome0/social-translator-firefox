@@ -225,6 +225,55 @@ describe("background message handling", () => {
     expect(fromPopup.reply).toEqual({ ok: true, value: { loggedIn: false } });
   });
 
+  test("lists OpenAI models for the popup using only the saved origin's key", async () => {
+    env.sync.data.settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://llm.example.com/v1",
+      openaiModel: "m",
+    };
+    await vaultSet("providerSecrets", {
+      googleApiKey: "",
+      openaiApiKey: "sk-models",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
+    const calls = installFetch(() =>
+      jsonResponse({ object: "list", data: [{ id: "model-a" }, { id: "model-b" }] }),
+    );
+    const fromPopup = await send({ kind: "openai-models" }, popupSender);
+    expect(fromPopup).toEqual({ keptOpen: true, reply: { ok: true, value: ["model-a", "model-b"] } });
+    expect(calls[0]!.url).toBe("https://llm.example.com/v1/models");
+    expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer sk-models");
+
+    env.sync.data.settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://other.example.com/v1",
+      openaiModel: "m",
+    };
+    const before = calls.length;
+    await send({ kind: "openai-models" }, popupSender);
+    const changed = calls[before]!;
+    expect(changed.url).toBe("https://other.example.com/v1/models");
+    expect((changed.init.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(String(changed.init.body ?? "")).not.toContain("sk-models");
+
+    const fromTab = await send({ kind: "openai-models" }, tabSender);
+    expect(fromTab).toEqual({ keptOpen: false, reply: { ok: false, error: "forbidden" } });
+  });
+
+  test("does not fetch an OpenAI model list without host permission", async () => {
+    env = installBrowser({ allowedOrigins: () => false });
+    env.sync.data.settings = { preferredProvider: "openai-compatible", openaiBaseUrl: "https://llm.example.com/v1" };
+    await vaultSet("providerSecrets", {
+      googleApiKey: "",
+      openaiApiKey: "sk-models",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
+    const calls = installFetch(() => jsonResponse({ data: [{ id: "model-a" }] }));
+    const { reply } = await send({ kind: "openai-models" }, popupSender);
+    expect(reply).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(0);
+  });
+
   test("content scripts cannot read secrets through any message", async () => {
     await vaultSet("providerSecrets", {
       googleApiKey: "g-secret",

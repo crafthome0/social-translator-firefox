@@ -29,6 +29,24 @@ export function chatCompletionsUrl(raw: string): URL {
   return url;
 }
 
+/** Model-list endpoint for an OpenAI-compatible base URL. */
+export function modelsUrl(raw: string): URL {
+  if (!raw.trim()) {
+    throw new TranslationError("base URL is not configured", "openai-compatible", "config");
+  }
+  const url = parseBaseUrl(raw);
+  if (!url) {
+    throw new TranslationError("base URL must be an http(s) URL without credentials", "openai-compatible", "config");
+  }
+  const path = url.pathname.replace(/\/+$/, "");
+  const suffix = "/chat/completions";
+  url.pathname = path.endsWith(suffix)
+    ? `${path.slice(0, -suffix.length)}/models`
+    : `${path}/models`;
+  url.hash = "";
+  return url;
+}
+
 /** Match pattern for the host; ports are not part of match patterns. */
 export function originPattern(raw: string): string | null {
   const url = parseBaseUrl(raw);

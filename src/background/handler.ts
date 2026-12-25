@@ -1,9 +1,8 @@
 import { ext } from "../lib/browser";
 import type { BackgroundRequest, Reply, TranslateBatchRequest } from "../lib/messages";
-import { loadSecrets } from "../lib/secrets";
+import { loadSecrets, openAiKeyForBaseUrl } from "../lib/secrets";
 import { loadSettings } from "../lib/settings";
 import { translateBatch as translateViaCodex } from "../lib/translate/codex";
-import { originOf } from "../lib/translate/endpoint";
 import {
   logout as codexLogout,
   startLogin as codexStartLogin,
@@ -11,7 +10,7 @@ import {
 } from "../lib/translate/codex-auth";
 import { translateBatch as translateViaGoogleFree } from "../lib/translate/google-free";
 import { translateBatch as translateViaGoogleOfficial } from "../lib/translate/google-official";
-import { translateBatch as translateViaOpenAiCompatible } from "../lib/translate/openai-compatible";
+import { listModels as listOpenAiCompatibleModels, translateBatch as translateViaOpenAiCompatible } from "../lib/translate/openai-compatible";
 import {
   isProviderId,
   TranslationError,
@@ -66,6 +65,13 @@ async function dispatch(message: BackgroundRequest): Promise<unknown> {
     case "codex-logout":
       await codexLogout();
       return undefined;
+    case "openai-models": {
+      const [settings, secrets] = await Promise.all([loadSettings(), loadSecrets()]);
+      return listOpenAiCompatibleModels(
+        settings.openaiBaseUrl,
+        openAiKeyForBaseUrl(secrets, settings.openaiBaseUrl),
+      );
+    }
   }
 }
 
@@ -109,21 +115,17 @@ async function translateInSlot(
   switch (provider) {
     case "google-official":
       return translateViaGoogleOfficial(texts, targetLanguage, secrets.googleApiKey, sourceLanguage);
-    case "openai-compatible": {
-      const origin = originOf(settings.openaiBaseUrl);
-      const apiKey =
-        origin !== null && origin === secrets.openaiApiKeyOrigin ? secrets.openaiApiKey : "";
+    case "openai-compatible":
       return translateViaOpenAiCompatible(
         texts,
         targetLanguage,
         {
           baseUrl: settings.openaiBaseUrl,
-          apiKey,
+          apiKey: openAiKeyForBaseUrl(secrets, settings.openaiBaseUrl),
           model: settings.openaiModel,
         },
         sourceLanguage,
       );
-    }
     case "codex":
       return translateViaCodex(texts, targetLanguage, settings.codexModel, sourceLanguage);
   }
@@ -153,7 +155,12 @@ function releaseTranslationSlot(): void {
 function parseMessage(value: unknown): BackgroundRequest | null {
   if (typeof value !== "object" || value === null) return null;
   const kind = (value as { kind?: unknown }).kind;
-  if (kind === "codex-status" || kind === "codex-login-start" || kind === "codex-logout") {
+  if (
+    kind === "codex-status" ||
+    kind === "codex-login-start" ||
+    kind === "codex-logout" ||
+    kind === "openai-models"
+  ) {
     return { kind };
   }
   if (kind !== "translate-batch") return null;

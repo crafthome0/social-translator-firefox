@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { translateBatch as translateOpenAi } from "../src/lib/translate/openai-compatible";
+import { listModels, translateBatch as translateOpenAi } from "../src/lib/translate/openai-compatible";
 import { translateBatch as translateCodex } from "../src/lib/translate/codex";
 import { translateBatch as translateGoogleFree } from "../src/lib/translate/google-free";
 import { translateBatch as translateGoogleOfficial } from "../src/lib/translate/google-official";
@@ -154,6 +154,73 @@ describe("openai-compatible provider", () => {
     }).catch((e: unknown) => e);
     expect((auth as TranslationError).reason).toBe("auth");
     expect((auth as Error).message).not.toContain("sk-secret-key");
+  });
+});
+
+describe("openai-compatible model list", () => {
+  test("GETs {baseURL}/models with the key and returns model ids", async () => {
+    const calls = installFetch(() =>
+      jsonResponse({ object: "list", data: [{ id: "model-a" }, { id: "model-b" }] }),
+    );
+    const models = await listModels("https://llm.example.com/v1/", "sk-key");
+    expect(models).toEqual(["model-a", "model-b"]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://llm.example.com/v1/models");
+    expect(calls[0]!.init.method).toBe("GET");
+    const headers = calls[0]!.init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer sk-key");
+    expect(headers.Accept).toBe("application/json");
+  });
+
+  test("strips a chat/completions suffix and omits Authorization without a key", async () => {
+    const calls = installFetch(() => jsonResponse({ data: [{ id: "m" }] }));
+    expect(await listModels("http://localhost:11434/v1/chat/completions", "")).toEqual(["m"]);
+    expect(calls[0]!.url).toBe("http://localhost:11434/v1/models");
+    const headers = calls[0]!.init.headers as Record<string, string>;
+    expect(headers.Authorization).toBeUndefined();
+  });
+
+  test("rejects 401 and 404", async () => {
+    for (const status of [401, 404]) {
+      installFetch(() => new Response("", { status }));
+      const error = await listModels("https://llm.example.com/v1", "sk").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TranslationError);
+      expect((error as TranslationError).provider).toBe("openai-compatible");
+      if (status === 401) expect((error as TranslationError).reason).toBe("auth");
+      else expect((error as TranslationError).message).toContain("404");
+    }
+  });
+
+  test("rejects malformed model lists", async () => {
+    const bodies: unknown[] = [{}, { data: "nope" }, { data: [{ id: 5 }] }, { data: [null] }];
+    for (const body of bodies) {
+      installFetch(() => jsonResponse(body));
+      const error = await listModels("https://llm.example.com/v1", "sk").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TranslationError);
+      expect((error as TranslationError).reason).toBe("unknown");
+    }
+    installFetch(() => new Response("not json", { status: 200 }));
+    const error = await listModels("https://llm.example.com/v1", "sk").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TranslationError);
+    expect((error as TranslationError).reason).toBe("unknown");
+  });
+
+  test("handles a large model list without dropping or reordering entries", async () => {
+    const ids = Array.from({ length: 1000 }, (_, index) => `model-${String(index)}`);
+    installFetch(() => jsonResponse({ data: ids.map((id) => ({ id })) }));
+    const models = await listModels("https://llm.example.com/v1", "sk");
+    expect(models).toHaveLength(1000);
+    expect(models[0]).toBe("model-0");
+    expect(models[999]).toBe("model-999");
+  });
+
+  test("requires the origin permission like translation and does not fetch without it", async () => {
+    env = installBrowser({ allowedOrigins: () => false });
+    const calls = installFetch(() => jsonResponse({}));
+    const error = await listModels("https://llm.example.com/v1", "sk").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TranslationError);
+    expect((error as TranslationError).reason).toBe("permission");
+    expect(calls).toHaveLength(0);
   });
 });
 

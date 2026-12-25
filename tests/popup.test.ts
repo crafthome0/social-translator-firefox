@@ -17,7 +17,20 @@ const FAKE_API = `<script>
     get: async (key) => JSON.parse(localStorage.getItem(name + key) ?? "{}"),
     set: async (values) => { for (const key in values) localStorage.setItem(name + key, JSON.stringify({ [key]: values[key] })); },
   });
-  window.browser = { storage: { sync: area("sync:"), local: area("local:"), onChanged: { addListener() {} } }, runtime: {} };
+  window.browser = {
+    storage: { sync: area("sync:"), local: area("local:"), onChanged: { addListener() {} } },
+    runtime: {
+      async sendMessage(message) {
+        if (message.kind === "openai-models") {
+          return JSON.parse(localStorage.getItem("modelsReply") ?? '{"ok":false,"error":"not mocked"}');
+        }
+        if (message.kind === "codex-status") return { ok: true, value: { loggedIn: false } };
+        return { ok: false, error: "not mocked" };
+      },
+    },
+    permissions: { async contains() { return true; }, async request() { return true; } },
+    tabs: { async create() {} },
+  };
 </script>`;
 
 let server: ReturnType<typeof Bun.serve>;
@@ -83,4 +96,39 @@ test("sections fold and stay as the user left them", async () => {
   await run(`document.querySelector('[aria-controls="section-kinds"]').click()`);
   await open();
   expect(await visible()).toEqual([true, true, false]);
+});
+
+test("offers server models in the model input datalist and falls back to free typing on failure", async () => {
+  await open();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: "https://llm.example.com/v1",
+        openaiModel: "custom-model",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: ["gpt-a", "gpt-b"] }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.querySelectorAll("#openai-model-list option").length < 2) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(await run<string | null>(`document.getElementById("openai-model").getAttribute("list")`)).toBe("openai-model-list");
+  expect(await run<string[]>(`[...document.querySelectorAll("#openai-model-list option")].map((option) => option.value)`)).toEqual(["gpt-a", "gpt-b"]);
+  expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("custom-model");
+
+  await run(`localStorage.setItem("modelsReply", JSON.stringify({ ok: false, error: "HTTP 404" }))`);
+  await open();
+  await run(`(async () => { await new Promise((done) => setTimeout(done, 30)); })()`);
+  expect(await run<number>(`document.querySelectorAll("#openai-model-list option").length`)).toBe(0);
+  expect(await run<boolean>(`(() => {
+    const input = document.getElementById("openai-model");
+    input.value = "typed-model";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return input.disabled === false && input.value === "typed-model";
+  })()`)).toBe(true);
+  await run(`localStorage.clear()`);
 });

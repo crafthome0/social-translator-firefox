@@ -1,5 +1,5 @@
 import { hasOrigins } from "../permissions";
-import { chatCompletionsUrl, originPattern } from "./endpoint";
+import { chatCompletionsUrl, modelsUrl, originPattern } from "./endpoint";
 import { parseTranslatedArray, translationSystemPrompt } from "./prompt";
 import { TranslationError, type TranslateResult } from "./types";
 
@@ -82,6 +82,59 @@ export async function translateBatch(
     sourceLanguage: explicitSource ?? item.sourceLanguage,
     provider: "openai-compatible" as const,
   }));
+}
+
+/** Lists the models the server advertises at GET {baseURL}/models. */
+export async function listModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  const url = modelsUrl(baseUrl);
+  const pattern = originPattern(baseUrl);
+  if (!pattern) {
+    throw new TranslationError("base URL must be an http(s) URL without credentials", "openai-compatible", "config");
+  }
+  if (!(await hasOrigins([pattern]))) {
+    throw new TranslationError(
+      "host permission for the base URL was not granted",
+      "openai-compatible",
+      "permission",
+    );
+  }
+
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "GET", headers });
+  } catch (error) {
+    throw new TranslationError("network request failed", "openai-compatible", "network", { cause: error });
+  }
+
+  if (!response.ok) throw statusError(response.status);
+
+  const body: unknown = await response.json().catch(() => null);
+  const models = parseModels(body);
+  if (models === null) {
+    throw new TranslationError("unexpected response shape", "openai-compatible", "unknown");
+  }
+  return models;
+}
+
+function parseModels(body: unknown): string[] | null {
+  if (typeof body !== "object" || body === null) return null;
+  const data = (body as { data?: unknown }).data;
+  if (!Array.isArray(data)) return null;
+  const seen = new Set<string>();
+  const models: string[] = [];
+  for (const item of data) {
+    if (typeof item !== "object" || item === null) return null;
+    const id = (item as { id?: unknown }).id;
+    if (typeof id !== "string") return null;
+    const trimmed = id.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    models.push(trimmed);
+  }
+  return models;
 }
 
 function readContent(body: unknown): string | null {

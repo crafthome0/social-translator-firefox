@@ -25,11 +25,16 @@ export interface CodexLogoutRequest {
   kind: "codex-logout";
 }
 
+export interface OpenAiModelsRequest {
+  kind: "openai-models";
+}
+
 export type BackgroundRequest =
   | TranslateBatchRequest
   | CodexStatusRequest
   | CodexLoginStartRequest
-  | CodexLogoutRequest;
+  | CodexLogoutRequest
+  | OpenAiModelsRequest;
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -56,6 +61,10 @@ export function codexLoginStart(): Promise<CodexLoginStart> {
 
 export function codexLogout(): Promise<void> {
   return request<void>({ kind: "codex-logout" });
+}
+
+export function openAiModels(): Promise<string[]> {
+  return request<string[]>({ kind: "openai-models" });
 }
 
 function isReply<T>(value: unknown): value is Reply<T> {

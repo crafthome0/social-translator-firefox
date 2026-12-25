@@ -1,6 +1,6 @@
 import { ext } from "../lib/browser";
 import { clearCache, pruneCache, readCacheStats } from "../lib/cache";
-import { codexLoginStart, codexLogout, codexStatus } from "../lib/messages";
+import { codexLoginStart, codexLogout, codexStatus, openAiModels } from "../lib/messages";
 import { loadSecrets, saveSecrets } from "../lib/secrets";
 import { isTranslateMode, loadSettings, saveSettings, type Settings } from "../lib/settings";
 import { SITES, type SiteId } from "../lib/sites";
@@ -72,6 +72,7 @@ const googleApiKey = el<HTMLInputElement>("google-api-key");
 const openaiBaseUrl = el<HTMLInputElement>("openai-base-url");
 const openaiApiKey = el<HTMLInputElement>("openai-api-key");
 const openaiModel = el<HTMLInputElement>("openai-model");
+const openaiModelList = el<HTMLDataListElement>("openai-model-list");
 const openaiPermission = el<HTMLParagraphElement>("openai-permission");
 const openaiGrant = el<HTMLButtonElement>("openai-grant");
 const codexModel = el<HTMLInputElement>("codex-model");
@@ -128,6 +129,7 @@ showToggle.checked = settings.showToggle;
 overrideNative.checked = settings.overrideNative;
 sourceAuto.checked = settings.sourceLanguages.length === 0;
 let codexVerifyUrl = "";
+let modelsRequest = 0;
 
 buildSourceRows();
 buildSiteRows();
@@ -267,11 +269,14 @@ provider.addEventListener("change", () => {
 // OpenAI key is tied to the origin it was entered for.
 debouncedInput(googleApiKey, () => void saveSecrets({ googleApiKey: googleApiKey.value.trim() }));
 debouncedInput(openaiApiKey, () => {
-  const key = openaiApiKey.value.trim();
-  void saveSecrets({
-    openaiApiKey: key,
-    openaiApiKeyOrigin: key ? (originOf(openaiBaseUrl.value) ?? "") : "",
-  });
+  void (async () => {
+    const key = openaiApiKey.value.trim();
+    await saveSecrets({
+      openaiApiKey: key,
+      openaiApiKeyOrigin: key ? (originOf(openaiBaseUrl.value) ?? "") : "",
+    });
+    await refreshOpenAiModels();
+  })();
 });
 debouncedInput(openaiBaseUrl, () => {
   void (async () => {
@@ -284,6 +289,7 @@ debouncedInput(openaiBaseUrl, () => {
       openaiApiKey.value = "";
     }
     await refreshOpenAiPermission();
+    await refreshOpenAiModels();
   })();
 });
 debouncedInput(openaiModel, () => void persist({ openaiModel: openaiModel.value.trim() }));
@@ -300,7 +306,10 @@ openaiGrant.addEventListener("click", () => {
       granted = false;
     }
     openaiPermission.textContent = granted ? "허용됨" : "허용 필요";
-    if (granted) await persist({ openaiBaseUrl: openaiBaseUrl.value.trim() });
+    if (granted) {
+      await persist({ openaiBaseUrl: openaiBaseUrl.value.trim() });
+      await refreshOpenAiModels();
+    }
   })();
 });
 
@@ -422,8 +431,34 @@ function syncProviderUi(): void {
   for (const node of document.querySelectorAll<HTMLElement>("[data-provider]")) {
     node.hidden = node.dataset.provider !== provider.value;
   }
-  if (provider.value === "openai-compatible") void refreshOpenAiPermission();
+  if (provider.value === "openai-compatible") {
+    void refreshOpenAiPermission();
+    void refreshOpenAiModels();
+  }
   if (provider.value === "codex") void refreshCodexStatus();
+}
+
+async function refreshOpenAiModels(): Promise<void> {
+  const requestId = ++modelsRequest;
+  if (!originOf(openaiBaseUrl.value)) {
+    openaiModelList.replaceChildren();
+    return;
+  }
+  let models: string[];
+  try {
+    models = await openAiModels();
+  } catch {
+    if (requestId === modelsRequest) openaiModelList.replaceChildren();
+    return;
+  }
+  if (requestId !== modelsRequest) return;
+  openaiModelList.replaceChildren(
+    ...models.map((model) => {
+      const option = document.createElement("option");
+      option.value = model;
+      return option;
+    }),
+  );
 }
 
 /** Open tabs drop their in-memory copy through the storage.onChanged contract. */

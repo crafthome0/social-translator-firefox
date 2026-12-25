@@ -1,4 +1,5 @@
 import { ext } from "./browser";
+import { originOf } from "./translate/endpoint";
 import { vaultGet, vaultSet } from "./vault";
 
 /**
@@ -20,6 +21,12 @@ const DEFAULTS: ProviderSecrets = { googleApiKey: "", openaiApiKey: "", openaiAp
 export async function loadSecrets(): Promise<ProviderSecrets> {
   await migrateLegacyGoogleKey();
   return parse(await vaultGet(KEY));
+}
+
+/** The OpenAI-compatible key, only when the base URL still has the origin it was saved for. */
+export function openAiKeyForBaseUrl(secrets: ProviderSecrets, baseUrl: string): string {
+  const origin = originOf(baseUrl);
+  return origin !== null && origin === secrets.openaiApiKeyOrigin ? secrets.openaiApiKey : "";
 }
 
 let saveQueue: Promise<unknown> = Promise.resolve();
