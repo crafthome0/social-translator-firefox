@@ -482,6 +482,20 @@ describe("Telegraph, where the article being read is the editor itself", () => {
   });
 });
 
+test("Yahoo Search keeps the query and its field as they are", async () => {
+  const { url, html } = FIXTURES.find(({ evidence, url }) => evidence === "seen" && url.startsWith("https://search.yahoo.co.jp/search"))!;
+  page = await openPage(url, html);
+  const field = `(({ outerHTML, value }) => [outerHTML, value])(document.querySelector("input"))`;
+  expect(await page.run<string[]>(field)).toEqual([
+    `<input class="SearchBox__searchInput" name="p" type="search" value="東京 観光">`,
+    "東京 観光",
+  ]);
+  // Something being typed is not read either.
+  await page.run(`document.querySelector("input").value = "書きかけの検索", document.body.append(document.createElement("i"))`);
+  await settle();
+  expect((await page.sent()).join()).not.toMatch(/東京 観光|書きかけ/);
+});
+
 test("the panel does not blink when an editable document changes its attributes", async () => {
   page = await openPage(
     "https://app.notion.com/p/1",

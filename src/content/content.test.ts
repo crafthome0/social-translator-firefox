@@ -62,7 +62,8 @@ describe("fixed HTML per site", () => {
         inside.forEach((node) => node.click());
         return inside.every((node) => clicked.includes(node)) ? inside.length : -1;
       })()`);
-      expect(links).toBe(5);
+      // The five of RICH, plus any the site's own markup has; -1 if a single click was lost.
+      expect(links).toBeGreaterThanOrEqual(5);
 
       // The user's own way back to the original.
       if (inPageButton(id)) {

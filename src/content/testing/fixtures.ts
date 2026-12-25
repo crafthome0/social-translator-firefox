@@ -4,13 +4,14 @@ import type { SiteId } from "../../lib/sites";
  * Markup cut down from what each site really serves; text is shortened.
  * `evidence` says how far that goes: `seen` was captured from a live public page
  * without logging in, `source` follows the site's published client code, and
+ * `skeleton` follows signed-in markup supplied with its text blanked.
  * `earlier` follows the notes in the Discord and X adapters, which predate this file.
  * `guess` only proves that our own selector works, not that the site matches it.
  */
 export interface Fixture {
   id: SiteId;
   url: string;
-  evidence: "seen" | "source" | "earlier" | "guess";
+  evidence: "seen" | "source" | "skeleton" | "earlier" | "guess";
   html: string;
   /** Every text that must be sent for translation, in any order. */
   sent: string[];
@@ -173,17 +174,31 @@ export const FIXTURES: Fixture[] = [
   },
   {
     id: "yahoojapan",
-    url: "https://chiebukuro.yahoo.co.jp/question_detail/q1",
-    evidence: "guess",
-    html: `<div class="ClapLv1TextBlock_Chie-TextBlock__Text__etZbS">この漢字は何と読みますか</div>`,
-    sent: ["この漢字は何と読みますか"],
+    url: "https://search.yahoo.co.jp/search?p=1",
+    evidence: "seen",
+    html: `<form role="search" class="SearchBox__form"><input class="SearchBox__searchInput" name="p" type="search" value="東京 観光"></form>
+      <div class="sw-Card__title"><a class="sw-Card__titleInner" href="https://a.example"><h3 class="sw-Card__titleMain sw-Card__titleMain--siteName"><span><b>東京観光</b>の見どころ</span></h3>
+        <div class="sw-Cite Algo__cite"><cite>https://a.example</cite></div></a></div>
+      <p class="sw-Card__summary"><span class="util-Text--sub">2026/12/18</span>初めての旅行ではずせない！</p>
+      <ul><li class="Algo__oslLinksListItem"><a>東京の玄関口！</a></li></ul>`,
+    sent: ["東京観光", "の見どころ", "初めての旅行ではずせない！", "東京の玄関口！"],
   },
   {
     id: "yahoojapan",
-    url: "https://mail.yahoo.co.jp/",
-    evidence: "guess",
-    html: `<div id="mailBody"><p>お世話になっております</p><p>taro@example.co.jp</p></div>`,
-    sent: ["お世話になっております"],
+    url: "https://search.yahoo.co.jp/realtime/search?p=1",
+    evidence: "seen",
+    html: `<form role="search"><input type="search" value="東京"></form><div class="Tweet_bodyContainer__bDlqy"><div class="Tweet_info__Jc_G4"><p class="Tweet_author__Civr5"><span class="Tweet_authorName__SPZwa">名前です</span></p></div>
+      <p class="Tweet_body__ZlGr9"><span class="Tweet__reply">返信先:<a>@hiro</a></span>お疲れ様、楽しかった</p>
+      <div class="QuotedTweet_body__jKWwI"><p class="QuotedTweet_text__aRIuF">声を上げよう</p></div></div>`,
+    sent: ["お疲れ様、楽しかった", "声を上げよう"],
+  },
+  {
+    id: "yahoojapan",
+    url: "https://search.yahoo.co.jp/image/search?p=1",
+    evidence: "seen",
+    html: `<div class="sw-Thumbnail"><a class="sw-Thumbnail__details"><span class="sw-Thumbnail__title util-Clamps--2">4日間でめぐる東京</span><div class="sw-Thumbnail__domainWrapper">go tokyo</div></a></div>
+      <ul><li class="sw-WordsListItem"><a class="cl-nofollow"><span>東京マップ</span></a></li></ul>`,
+    sent: ["4日間でめぐる東京", "東京マップ"],
   },
   {
     id: "zhihu",
@@ -197,10 +212,35 @@ export const FIXTURES: Fixture[] = [
   {
     id: "zhihu",
     url: "https://www.zhihu.com/question/1",
+    evidence: "skeleton",
+    html: `<div class="QuestionHeader-topics"><div class="Tag QuestionTopic css-ch8ocw"><span class="Tag-content"><a class="TopicLink"><div class="css-1gomreu">天文学话题</div></a></span></div></div>
+      <h1 class="QuestionHeader-title">为什么天空是蓝色的</h1>
+      <div class="QuestionRichText QuestionRichText--expandable QuestionRichText--collapsed"><div><span itemprop="text">小时候就想知道</span><button class="Button QuestionRichText-more">显示全部<span>更多</span></button></div></div>
+      <div class="ContentItem AnswerItem" itemprop="acceptedAnswer"><div class="AuthorInfo"><span class="UserLink AuthorInfo-name"><div><a class="UserLink-link">回答的人</a></div></span><div class="AuthorInfo-badge"><div class="ztext AuthorInfo-badgeText">物理学博士在读</div></div></div>
+        <div class="RichContent RichContent--unescapable"><span><div class="RichContent-inner"><div class="css-376mun"><span><span class="RichText ztext CopyrightRichText-richText" itemprop="text"><p data-first-child data-pid>因为瑞利散射<span class="highlight-wrap other has-end-icon">波长越短越明显</span></p>
+          <figure><div class="RichText-ConditionalImagePortal"></div><figcaption>散射示意图</figcaption></figure><p data-pid><b>总结一下</b></p></span></span></div></div></span>
+          <div class="ContentItem-actions RichContent-actions"><button class="Button VoteButton"><span>赞同数量</span></button></div></div></div>
+      <div class="HotSearchCard-item"><a class="HotSearchCard-itemLink"><span class="HotSearchCard-itemText">今天的热搜</span><span class="HotSearchCard-heat">482 万</span></a></div>`,
+    sent: ["天文学话题", "为什么天空是蓝色的", "小时候就想知道", "物理学博士在读", "因为瑞利散射", "波长越短越明显", "散射示意图", "总结一下", "今天的热搜"],
+  },
+  {
+    id: "zhihu",
+    url: "https://zhuanlan.zhihu.com/p/1",
+    evidence: "skeleton",
+    html: `<article class="Post-Main Post-NormalMain"><div class="Post-RichTextContainer"><div class="css-376mun"><span><div class="RichText ztext Post-RichText"><h2>第一节标题</h2><p data-first-child data-pid>正文的第一段</p><blockquote data-pid>引用的一句话</blockquote></div></span></div></div>
+        <div class="ContentItem-time" role="button">编辑于昨天</div></article>
+      <div class="Comments-container"><div class="InputLike Editable"><div class="Dropzone Editable-content RichText RichText--editable RichText--clearBoth ztext"><div class="DraftEditor-root"><div class="public-DraftEditorPlaceholder-root"><div class="public-DraftEditorPlaceholder-inner">理性发言，友善互动</div></div>
+        <div class="DraftEditor-editorContainer"><div class="notranslate public-DraftEditor-content" contenteditable="true" role="textbox"><div data-contents><div class="Editable-unstyled"><span>还没发出的评论</span></div></div></div></div></div></div></div>
+        <div data-id><div><a>评论的人</a></div><div class="CommentContent css-va72p6">讲得很清楚</div></div></div>
+      <a class="PostItem"><div><h1 class="PostItem-Title">推荐的文章</h1><p class="PostItem-Summary">文章的摘要内容</p><div class="PostItem-Footer"><span>阅读全文</span></div></div></a>`,
+    sent: ["第一节标题", "正文的第一段", "引用的一句话", "讲得很清楚", "推荐的文章", "文章的摘要内容"],
+  },
+  {
+    id: "zhihu",
+    url: "https://www.zhihu.com/hot",
     evidence: "guess",
-    html: `<h1 class="QuestionHeader-title">为什么天空是蓝色的</h1><div class="RichContent-inner"><span class="RichText"><p>因为瑞利散射。</p><ul><li>波长越短越明显</li></ul></span></div>
-      <div class="CommentContent">讲得很清楚</div><div class="DraftEditor-root"><div contenteditable="true" class="RichText"><p>还没写完的回答</p></div></div>`,
-    sent: ["为什么天空是蓝色的", "因为瑞利散射。", "波长越短越明显", "讲得很清楚"],
+    html: `<div class="HotItem-content"><h2 class="HotItem-title">热榜上的问题</h2><p class="HotItem-excerpt">问题的一段说明</p></div>`,
+    sent: ["热榜上的问题", "问题的一段说明"],
   },
   {
     id: "vk",

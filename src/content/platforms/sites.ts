@@ -141,30 +141,29 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   }),
   defineSite({
     id: "yahoojapan",
-    hosts: ["www.yahoo.co.jp", "yahoo.co.jp", "news.yahoo.co.jp", "chiebukuro.yahoo.co.jp"],
+    hosts: ["news.yahoo.co.jp", "search.yahoo.co.jp"],
     rules: [
-      // Seen: headlines on both front pages. Classes there are build hashes, the links are not.
+      // Seen on News: headlines, whose classes are build hashes while their links are not.
       {
         kind: "post",
         selector:
           ':is(a[href^="https://news.yahoo.co.jp/pickup/"], a[href^="https://news.yahoo.co.jp/articles/"]):not([href*="/comments"])',
       },
-      // Seen: an article, a topic page, and readers' comments.
+      // Seen on News: an article, a topic page, and readers' comments.
       { kind: "post", selector: "#uamods h1, .article_body p, .article_body figcaption" },
       { kind: "post", selector: "#uamods-pickup h1, #uamods-pickup .highLightSearchTarget" },
       { kind: "post", selector: "#comment-main h1, #comment-main article article h2 ~ p, #comment-main article article div:has(> h2) ~ p" },
       { kind: "name", selector: "#comment-main article article h2" },
-      // Guess: Chiebukuro, which answered that the page cannot be shown.
-      { kind: "post", selector: '[class*="Chie-TextBlock__Text"], [class*="Chie-QuestionItem__Text"]' },
+      // Seen on Search: web, image and real-time results.
+      { kind: "post", selector: ".sw-Card__titleMain, .sw-Card__summary, .Algo__oslLinksListItem > a" },
+      { kind: "post", selector: ".sw-Carousel__listItemInner p, .AnswerAiNavigation__listItemText" },
+      { kind: "post", selector: ".sw-Thumbnail__title, .sw-WordsListItem > a" },
+      { kind: "post", selector: '[class*="Tweet_body__"], [class*="QuotedTweet_text__"]' },
+      { kind: "name", selector: '[class*="Tweet_authorName__"]' },
     ],
+    // "Replying to" in front of a real-time result.
+    ignore: ".Tweet__reply",
     post: "#uamods",
-  }),
-  defineSite({
-    id: "yahoojapan",
-    hosts: ["mail.yahoo.co.jp"],
-    display: "overlay",
-    // Guess: webmail needs a login, so neither these names nor its frames could be checked.
-    rules: [{ kind: "post", selector: ':is([class*="mailbody" i], [id*="mailbody" i], [class*="messagebody" i])' }],
   }),
   defineSite({
     id: "zhihu",
@@ -178,12 +177,20 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: ".ExploreColumnCard-title, .ExploreColumnCard-intro" },
       { kind: "post", selector: ".ColumnHomeColumnCard-title, .ColumnHomeColumnCard-description" },
       { kind: "name", selector: ".ExploreCollectionCard-creatorName" },
-      // Guess: questions, answers, column posts, comments and the hot list. Each answered
-      // with an error or a security check.
-      { kind: "post", selector: ".QuestionHeader-title, .ContentItem-title, .Post-Title, .HotItem-title, .HotItem-excerpt" },
-      { kind: "post", selector: ".RichText:not(:has(p)), .RichText :is(p, li, blockquote, h2, h3), .CommentContent" },
-      { kind: "name", selector: ".AuthorInfo-name" },
+      // Signed-in markup, supplied with its text blanked: a question with its answers, a
+      // column post, a comment, and the cards beside them.
+      { kind: "post", selector: ".QuestionHeader-title, .CommentContent" },
+      { kind: "post", selector: ':is(.RichText, .QuestionRichText [itemprop="text"]):not(:has(p))' },
+      { kind: "post", selector: ":is(.RichText, .QuestionRichText) :is(p, li, blockquote, h2, h3, figcaption)" },
+      { kind: "post", selector: ".PostItem-Title, .PostItem-Summary, .HotSearchCard-itemText" },
+      { kind: "hashtag", selector: ".QuestionTopic .TopicLink" },
+      { kind: "bio", selector: ".AuthorInfo-badgeText" },
+      { kind: "name", selector: ".AuthorInfo-name, .AuthorCard-user-name" },
+      // Guess: a column post's title, answers in a feed, and the hot list.
+      { kind: "post", selector: ".Post-Title, .ContentItem-title, .HotItem-title, .HotItem-excerpt" },
     ],
+    // The comment box is a "RichText" too, and its placeholder sits outside the editor.
+    ignore: ".RichText--editable",
     post: ".RichText",
   }),
   defineSite({
