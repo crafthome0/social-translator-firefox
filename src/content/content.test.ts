@@ -109,9 +109,9 @@ describe("getting the original back", () => {
   test("on X, with the caption under a hashtag search", async () => {
     page = await openPage(
       "https://x.com/search",
-      `<div><div style="border-radius:9999px"><input data-testid="SearchBox_Search_Input" value="#使徒さんと繋がりたい"></div></div>`,
+      `<div><div style="border-radius:9999px"><input data-testid="SearchBox_Search_Input" value="#架空の話題です"></div></div>`,
     );
-    expect(await page.sent()).toEqual(["使徒さんと繋がりたい"]);
+    expect(await page.sent()).toEqual(["架空の話題です"]);
     await page.run("changeSettings({ enabled: false })");
     expect(await page.run<string[]>(`changes("text")`)).toEqual([]);
   });
@@ -456,9 +456,9 @@ test("addresses, account ids and codes are not sent", async () => {
 });
 
 test("a tag keeps the # on both sides, as Weibo writes it", async () => {
-  page = await openPage("https://weibo.com/", `<div class="_wbtext_1" id="tag"><a href="/t">#喜人奇妙夜#</a> 今晚开播</div>`);
-  expect(all(await page.sent())).toEqual(all(["喜人奇妙夜", "今晚开播"]));
-  expect(await page.run<string>("tag.textContent")).toBe("#번역:喜人奇妙夜# 번역:今晚开播");
+  page = await openPage("https://weibo.com/", `<div class="_wbtext_1" id="tag"><a href="/t">#示例话题#</a> 今晚开播</div>`);
+  expect(all(await page.sent())).toEqual(all(["示例话题", "今晚开播"]));
+  expect(await page.run<string>("tag.textContent")).toBe("#번역:示例话题# 번역:今晚开播");
 });
 
 test("a page that never stops changing is still translated", async () => {
