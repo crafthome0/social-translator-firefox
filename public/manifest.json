@@ -22,7 +22,30 @@
     {
       "matches": [
         "https://discord.com/channels/*",
-        "https://x.com/*"
+        "https://x.com/*",
+        "https://www.douyin.com/*",
+        "https://www.xiaohongshu.com/*",
+        "https://www.bilibili.com/*",
+        "https://t.bilibili.com/*",
+        "https://www.kookapp.cn/*",
+        "https://news.qq.com/*",
+        "https://new.qq.com/*",
+        "https://www.toutiao.com/*",
+        "https://m.toutiao.com/*",
+        "https://web.telegram.org/*",
+        "https://wx.qq.com/*",
+        "https://wx2.qq.com/*",
+        "https://wx8.qq.com/*",
+        "https://web.wechat.com/*",
+        "https://web.weixin.qq.com/*",
+        "https://e.mail.ru/*",
+        "https://mail.ru/*",
+        "https://vk.com/*",
+        "https://m.vk.com/*",
+        "https://vk.ru/*",
+        "https://docs.qq.com/*",
+        "https://www.notion.so/*",
+        "https://notion.so/*"
       ],
       "js": [
         "content.js"

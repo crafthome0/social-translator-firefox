@@ -1,0 +1,98 @@
+/**
+ * Every supported site: the id stored in settings, the URL patterns the manifest
+ * matches, and whether it is on by default.
+ *
+ * Mail, messenger, and document sites hold private conversations and files, so
+ * their content is sent to a translation engine only after the user opts in.
+ */
+
+export type SiteId =
+  | "discord"
+  | "x"
+  | "douyin"
+  | "xiaohongshu"
+  | "bilibili"
+  | "kook"
+  | "qqnews"
+  | "toutiao"
+  | "telegram"
+  | "weixin"
+  | "mailru"
+  | "vk"
+  | "tencentdocs"
+  | "notion";
+
+export interface SiteInfo {
+  id: SiteId;
+  label: string;
+  /** Manifest match patterns for the content script. */
+  matches: readonly string[];
+  /** Personal content sites default off. */
+  defaultEnabled: boolean;
+}
+
+export const SITES: readonly SiteInfo[] = [
+  { id: "discord", label: "Discord", matches: ["https://discord.com/channels/*"], defaultEnabled: true },
+  { id: "x", label: "X", matches: ["https://x.com/*"], defaultEnabled: true },
+  { id: "douyin", label: "Douyin", matches: ["https://www.douyin.com/*"], defaultEnabled: true },
+  { id: "xiaohongshu", label: "Xiaohongshu", matches: ["https://www.xiaohongshu.com/*"], defaultEnabled: true },
+  {
+    id: "bilibili",
+    label: "bilibili",
+    matches: ["https://www.bilibili.com/*", "https://t.bilibili.com/*"],
+    defaultEnabled: true,
+  },
+  { id: "kook", label: "KOOK", matches: ["https://www.kookapp.cn/*"], defaultEnabled: false },
+  {
+    id: "qqnews",
+    label: "腾讯网",
+    matches: ["https://news.qq.com/*", "https://new.qq.com/*"],
+    defaultEnabled: true,
+  },
+  {
+    id: "toutiao",
+    label: "Toutiao",
+    matches: ["https://www.toutiao.com/*", "https://m.toutiao.com/*"],
+    defaultEnabled: true,
+  },
+  { id: "telegram", label: "Telegram Web", matches: ["https://web.telegram.org/*"], defaultEnabled: false },
+  {
+    id: "weixin",
+    label: "Weixin / QQ 웹",
+    matches: [
+      "https://wx.qq.com/*",
+      "https://wx2.qq.com/*",
+      "https://wx8.qq.com/*",
+      "https://web.wechat.com/*",
+      "https://web.weixin.qq.com/*",
+    ],
+    defaultEnabled: false,
+  },
+  {
+    id: "mailru",
+    label: "Mail.ru",
+    matches: ["https://e.mail.ru/*", "https://mail.ru/*"],
+    defaultEnabled: false,
+  },
+  {
+    id: "vk",
+    label: "VK",
+    matches: ["https://vk.com/*", "https://m.vk.com/*", "https://vk.ru/*"],
+    defaultEnabled: true,
+  },
+  { id: "tencentdocs", label: "Tencent Docs", matches: ["https://docs.qq.com/*"], defaultEnabled: false },
+  {
+    id: "notion",
+    label: "Notion",
+    matches: ["https://www.notion.so/*", "https://notion.so/*"],
+    defaultEnabled: false,
+  },
+];
+
+export const SITE_IDS: readonly SiteId[] = SITES.map((site) => site.id);
+
+export const DEFAULT_PER_SITE: Record<SiteId, boolean> = Object.fromEntries(
+  SITES.map((site) => [site.id, site.defaultEnabled]),
+) as Record<SiteId, boolean>;
+
+export const SITE_MATCHES: readonly string[] = SITES.flatMap((site) => site.matches);

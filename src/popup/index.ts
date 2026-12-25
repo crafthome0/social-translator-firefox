@@ -182,12 +182,12 @@ overrideNative.addEventListener(
 function syncProviderUi(): void {
   apiKeyRow.hidden = provider.value !== "google-official";
 }
-siteDiscord.addEventListener("change", () =>
-  void persist({ perSite: { discord: siteDiscord.checked, x: siteX.checked } }),
-);
-siteX.addEventListener("change", () =>
-  void persist({ perSite: { discord: siteDiscord.checked, x: siteX.checked } }),
-);
+async function persistSite(id: "discord" | "x", value: boolean): Promise<void> {
+  const current = await loadSettings();
+  await saveSettings({ perSite: { ...current.perSite, [id]: value } });
+}
+siteDiscord.addEventListener("change", () => void persistSite("discord", siteDiscord.checked));
+siteX.addEventListener("change", () => void persistSite("x", siteX.checked));
 
 /**
  * Clearing only empties storage; open tabs keep their in-memory copy and the text
