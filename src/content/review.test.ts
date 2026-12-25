@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { SITE_IDS } from "../lib/sites";
 import { openPage, SETTLE, type Page } from "./testing/browser";
 import { FIXTURES } from "./testing/fixtures";
 
@@ -387,6 +388,59 @@ test("a letter inside a same-origin frame is read into the panel", async () => {
   expect(await page.sent()).toEqual(["Добрый день, коллеги"]);
 });
 
+describe("every site switched at once from the popup", () => {
+  const every = (on: boolean) => ({ perSite: Object.fromEntries(SITE_IDS.map((id) => [id, on])) });
+
+  for (const { id, url, html, sent } of FIXTURES) {
+    test(`${id} answers off and on without a reload: ${url}`, async () => {
+      page = await openPage(url, html);
+      // Read in the same turn: the page is put back at once, not at the next sweep.
+      expect(await page.run<string[]>(`(changeSettings(${JSON.stringify(every(false))}), changes("text"))`)).toEqual([]);
+      expect(await page.buttons()).toEqual([]);
+      expect(await page.panel()).toEqual([]);
+
+      await change(every(true));
+      const shown = [
+        ...(await page.panel()),
+        ...(await page.run<string[]>(`readTree().filter(({ node }) => node.nodeType === 3).map(({ text }) => text)`)),
+      ].join("|");
+      // A hash mark stays in front of the translation, hence only the words are compared.
+      for (const words of sent) expect(shown).toContain(`번역:${words}`);
+      // The second time comes from the cache.
+      expect(await page.sent()).toHaveLength(sent.length);
+    });
+  }
+
+  test("a page opened while everything was off starts when it is switched on", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { settings: every(false) });
+    expect(await page.sent()).toEqual([]);
+    await change(every(true));
+    expect(await text("#post")).toBe("번역:珍贵画面");
+  });
+
+  test("in manual mode only the button comes back", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { settings: { ...every(false), translateMode: "manual" } });
+    expect(await page.buttons()).toEqual([]);
+    await change(every(true));
+    expect(await page.buttons()).toEqual(["번역 보기"]);
+    expect(await page.sent()).toEqual([]);
+  });
+
+  test("a reply on its way when everything goes off changes nothing", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { replyDelay: 600 });
+    await page.run(`changeSettings(${JSON.stringify(every(false))})`);
+    await wait(900);
+    expect(await leftovers()).toEqual([]);
+  });
+
+  test("off and on in quick succession ends up on", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { replyDelay: 300 });
+    await page.run(`changeSettings(${JSON.stringify(every(false))}), changeSettings(${JSON.stringify(every(true))})`);
+    await wait(1200);
+    expect(await text("#post")).toBe("번역:珍贵画面");
+  });
+});
+
 describe("Telegraph, where the article being read is the editor itself", () => {
   const article = (editable: boolean) =>
     `<article id="_tl_editor" class="ql-container"><div id="doc" class="ql-editor" contenteditable="${editable}"><p id="first">第一段文字</p><p>第二段文字</p></div></article>`;
@@ -397,9 +451,34 @@ describe("Telegraph, where the article being read is the editor itself", () => {
     expect(await page.panel()).toEqual(["번역:第一段文字", "번역:第二段文字"]);
   });
 
-  test("what an author writes is not read", async () => {
-    page = await openPage("https://telegra.ph/", article(true));
-    expect(await page.sent()).toEqual([]);
+  for (const translateMode of ["auto", "manual"]) {
+    test(`a new article is neither read nor changed while it is written, ${translateMode}`, async () => {
+      // The page as telegra.ph/ serves it, with a draft typed in.
+      page = await openPage(
+        "https://telegra.ph/",
+        `<main class="tl_article tl_article_editable tl_article_edit"><header class="tl_article_header"><h1></h1></header>
+          <article id="_tl_editor" class="tl_article_content ql-container"><div class="ql-editor" contenteditable="true"><h1 data-placeholder="Title">草稿标题</h1>
+          <address data-placeholder="Your name">作者名字</address><p data-placeholder="Your story...">草稿第一段</p></div>
+          <div class="ql-clipboard" contenteditable="true" tabindex="-1"></div></article><button id="_publish_button">Publish</button></main>`,
+        { settings: { translateMode } },
+      );
+      if (translateMode === "manual") await page.press("번역 보기");
+      await page.run(`document.querySelector(".ql-editor p").textContent = "草稿第二稿", window.draft = document.body.innerHTML`);
+      await wait(900);
+      expect(await page.sent()).toEqual([]);
+      expect(await page.run<boolean>("document.body.innerHTML === draft")).toBe(true);
+    });
+  }
+
+  test("pressing Edit leaves the article as it was, and what is typed then stays private", async () => {
+    page = await openPage("https://telegra.ph/x", article(false));
+    expect(await page.sent()).toEqual(["第一段文字", "第二段文字"]);
+    await page.run(`doc.contentEditable = "true"`);
+    expect(await text("#doc")).toBe("第一段文字第二段文字");
+    await page.run(`first.textContent = "修改后的草稿"`);
+    await wait(900);
+    expect(await page.sent()).toEqual(["第一段文字", "第二段文字"]);
+    expect(await text("#doc")).toBe("修改后的草稿第二段文字");
   });
 });
 
