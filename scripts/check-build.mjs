@@ -27,6 +27,7 @@ const REQUIRED_MATCHES = [
   "https://web.weixin.qq.com/*",
   "https://e.mail.ru/*",
   "https://mail.ru/*",
+  "https://news.mail.ru/*",
   "https://vk.com/*",
   "https://m.vk.com/*",
   "https://vk.ru/*",
@@ -65,11 +66,18 @@ const requiredData = firefox.browser_specific_settings.gecko.data_collection_per
 for (const category of ["personalCommunications", "websiteContent", "authenticationInfo"]) {
   assert.ok(requiredData.includes(category), `firefox: data collection ${category}`);
 }
+// Firefox's default MV3 CSP upgrades http:// to https://; overriding it without
+// upgrade-insecure-requests lets users reach a plain-http local/self-hosted server.
+const firefoxCsp = firefox.content_security_policy?.extension_pages;
+assert.equal(typeof firefoxCsp, "string", "firefox: extension_pages CSP");
+assert.ok(firefoxCsp.includes("script-src 'self'"), "firefox: CSP keeps self scripts");
+assert.ok(!firefoxCsp.includes("upgrade-insecure-requests"), "firefox: CSP allows http requests");
 
 // Chrome manifest: MV3 service worker, no Firefox-only keys.
 assert.deepEqual(chrome.background, { service_worker: "background.js" });
 assert.equal(chrome.minimum_chrome_version, "138");
 assert.equal(chrome.browser_specific_settings, undefined);
+assert.equal(chrome.content_security_policy, undefined);
 
 for (const dir of ["dist/firefox", "dist/chrome"]) {
   for (const file of ["background.js", "content.js", "popup.js", "popup.html", "manifest.json"]) {

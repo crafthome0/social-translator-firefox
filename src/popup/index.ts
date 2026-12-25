@@ -3,9 +3,9 @@ import { clearCache, pruneCache, readCacheStats } from "../lib/cache";
 import { codexLoginStart, codexLogout, codexStatus } from "../lib/messages";
 import { loadSecrets, saveSecrets } from "../lib/secrets";
 import { isTranslateMode, loadSettings, saveSettings, type Settings } from "../lib/settings";
-import { SITES, SITE_MATCHES, type SiteId } from "../lib/sites";
+import { SITES, type SiteId } from "../lib/sites";
 import { CODEX_ORIGINS, type CodexStatus } from "../lib/translate/codex-auth";
-import { originPattern } from "../lib/translate/endpoint";
+import { originOf, originPattern } from "../lib/translate/endpoint";
 import type { ProviderId } from "../lib/translate/types";
 
 /** Languages offered by the translation settings popup. */
@@ -110,8 +110,12 @@ target.value = settings.targetLanguage;
 translateMode.value = settings.translateMode;
 provider.value = settings.preferredProvider;
 googleApiKey.value = secrets.googleApiKey;
-openaiApiKey.value = secrets.openaiApiKey;
 openaiBaseUrl.value = settings.openaiBaseUrl;
+const savedOpenAiOrigin = originOf(settings.openaiBaseUrl);
+openaiApiKey.value =
+  secrets.openaiApiKey && savedOpenAiOrigin !== null && secrets.openaiApiKeyOrigin === savedOpenAiOrigin
+    ? secrets.openaiApiKey
+    : "";
 openaiModel.value = settings.openaiModel;
 codexModel.value = settings.codexModel;
 kindPosts.checked = settings.kinds.posts;
@@ -183,10 +187,7 @@ function buildSiteRows(): void {
     box.dataset.site = site.id;
     box.checked = settings.perSite[site.id];
     box.addEventListener("change", () => {
-      void (async () => {
-        const current = await loadSettings();
-        await saveSettings({ perSite: { ...current.perSite, [site.id]: box.checked } });
-      })();
+      void saveSettings((current) => ({ perSite: { ...current.perSite, [site.id]: box.checked } }));
     });
     row.append(logo, name, box);
     siteList.append(row);
@@ -262,12 +263,28 @@ provider.addEventListener("change", () => {
   syncProviderUi();
 });
 
-// Keys are stored in storage.local via secrets.ts, never in sync settings.
+// Keys live in the extension vault (secrets.ts), never in sync settings. The
+// OpenAI key is tied to the origin it was entered for.
 debouncedInput(googleApiKey, () => void saveSecrets({ googleApiKey: googleApiKey.value.trim() }));
-debouncedInput(openaiApiKey, () => void saveSecrets({ openaiApiKey: openaiApiKey.value.trim() }));
+debouncedInput(openaiApiKey, () => {
+  const key = openaiApiKey.value.trim();
+  void saveSecrets({
+    openaiApiKey: key,
+    openaiApiKeyOrigin: key ? (originOf(openaiBaseUrl.value) ?? "") : "",
+  });
+});
 debouncedInput(openaiBaseUrl, () => {
-  void persist({ openaiBaseUrl: openaiBaseUrl.value.trim() });
-  void refreshOpenAiPermission();
+  void (async () => {
+    const baseUrl = openaiBaseUrl.value.trim();
+    await persist({ openaiBaseUrl: baseUrl });
+    const origin = originOf(baseUrl) ?? "";
+    const stored = await loadSecrets();
+    if (stored.openaiApiKey && stored.openaiApiKeyOrigin !== origin) {
+      await saveSecrets({ openaiApiKey: "", openaiApiKeyOrigin: "" });
+      openaiApiKey.value = "";
+    }
+    await refreshOpenAiPermission();
+  })();
 });
 debouncedInput(openaiModel, () => void persist({ openaiModel: openaiModel.value.trim() }));
 debouncedInput(codexModel, () => void persist({ codexModel: codexModel.value.trim() }));
@@ -409,17 +426,12 @@ function syncProviderUi(): void {
   if (provider.value === "codex") void refreshCodexStatus();
 }
 
-/**
- * Clearing only empties storage; open tabs keep their in-memory copy and the text
- * already on screen, so the affected tabs are reloaded — without that, stale
- * translations appear to survive the clear.
- */
+/** Open tabs drop their in-memory copy through the storage.onChanged contract. */
 clearCacheButton.addEventListener("click", () => {
   void withCacheButtons(async () => {
     const before = await readCacheStats();
     await clearCache();
-    const reloaded = await reloadTranslatedTabs();
-    status.textContent = `캐시 ${String(before.entries)}개 삭제 · 탭 ${String(reloaded)}개 새로고침`;
+    status.textContent = `캐시 ${String(before.entries)}개 삭제`;
     await refreshCacheStats();
   });
 });
@@ -444,14 +456,6 @@ async function withCacheButtons(work: () => Promise<void>): Promise<void> {
     clearCacheButton.disabled = false;
     pruneCacheButton.disabled = false;
   }
-}
-
-async function reloadTranslatedTabs(): Promise<number> {
-  const tabs = await ext().tabs.query({ url: [...SITE_MATCHES] });
-  await Promise.all(
-    tabs.map((tab) => (tab.id === undefined ? undefined : ext().tabs.reload(tab.id))),
-  );
-  return tabs.length;
 }
 
 async function refreshCacheStats(): Promise<void> {

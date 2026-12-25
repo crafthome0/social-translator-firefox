@@ -3,6 +3,7 @@ import type { BackgroundRequest, Reply, TranslateBatchRequest } from "../lib/mes
 import { loadSecrets } from "../lib/secrets";
 import { loadSettings } from "../lib/settings";
 import { translateBatch as translateViaCodex } from "../lib/translate/codex";
+import { originOf } from "../lib/translate/endpoint";
 import {
   logout as codexLogout,
   startLogin as codexStartLogin,
@@ -87,6 +88,20 @@ async function translateWith(
   targetLanguage: string,
   sourceLanguage?: string,
 ): Promise<TranslateResult[]> {
+  await acquireTranslationSlot();
+  try {
+    return await translateInSlot(provider, texts, targetLanguage, sourceLanguage);
+  } finally {
+    releaseTranslationSlot();
+  }
+}
+
+async function translateInSlot(
+  provider: ProviderId,
+  texts: readonly string[],
+  targetLanguage: string,
+  sourceLanguage?: string,
+): Promise<TranslateResult[]> {
   if (provider === "google-free") {
     return translateViaGoogleFree(texts, targetLanguage, sourceLanguage ?? "auto");
   }
@@ -94,20 +109,45 @@ async function translateWith(
   switch (provider) {
     case "google-official":
       return translateViaGoogleOfficial(texts, targetLanguage, secrets.googleApiKey, sourceLanguage);
-    case "openai-compatible":
+    case "openai-compatible": {
+      const origin = originOf(settings.openaiBaseUrl);
+      const apiKey =
+        origin !== null && origin === secrets.openaiApiKeyOrigin ? secrets.openaiApiKey : "";
       return translateViaOpenAiCompatible(
         texts,
         targetLanguage,
         {
           baseUrl: settings.openaiBaseUrl,
-          apiKey: secrets.openaiApiKey,
+          apiKey,
           model: settings.openaiModel,
         },
         sourceLanguage,
       );
+    }
     case "codex":
       return translateViaCodex(texts, targetLanguage, settings.codexModel, sourceLanguage);
   }
+}
+
+const MAX_CONCURRENT_TRANSLATIONS = 2;
+let activeTranslations = 0;
+const translationWaiters: (() => void)[] = [];
+
+function acquireTranslationSlot(): Promise<void> {
+  if (activeTranslations < MAX_CONCURRENT_TRANSLATIONS) {
+    activeTranslations += 1;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    translationWaiters.push(resolve);
+  });
+}
+
+function releaseTranslationSlot(): void {
+  const next = translationWaiters.shift();
+  // Hand the slot straight to the next waiter so the active count stays capped.
+  if (next) next();
+  else activeTranslations -= 1;
 }
 
 function parseMessage(value: unknown): BackgroundRequest | null {

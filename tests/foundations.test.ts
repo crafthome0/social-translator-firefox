@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { clearCache, getCached, primeCache, setCached } from "../src/lib/cache";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { CACHE_STORAGE_KEY, clearCache, getCached, onCacheCleared, primeCache, setCached } from "../src/lib/cache";
 import { loadSecrets, saveSecrets } from "../src/lib/secrets";
 import { loadSettings, saveSettings } from "../src/lib/settings";
 import { SITES, SITE_IDS, SITE_MATCHES } from "../src/lib/sites";
-import { chatCompletionsUrl, originPattern } from "../src/lib/translate/endpoint";
+import { chatCompletionsUrl, originOf, originPattern } from "../src/lib/translate/endpoint";
 import { parseTranslatedArray, translationSystemPrompt } from "../src/lib/translate/prompt";
 import { setCacheScope } from "../src/lib/translate/scope";
+import { vaultGet } from "../src/lib/vault";
+import { discordAdapter } from "../src/content/platforms/discord";
+import { SITE_ADAPTERS } from "../src/content/platforms/sites";
+import { xAdapter } from "../src/content/platforms/x";
+import { clearVault } from "./helpers";
 
 function makeStorage() {
   const data: Record<string, unknown> = {};
@@ -29,12 +36,27 @@ function makeStorage() {
 
 let local: ReturnType<typeof makeStorage>;
 let sync: ReturnType<typeof makeStorage>;
+let changeListeners: ((changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void)[] = [];
 
-beforeEach(() => {
+function emitStorageChange(changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string): void {
+  for (const listener of changeListeners) listener(changes, area);
+}
+
+beforeEach(async () => {
+  await clearVault();
   local = makeStorage();
   sync = makeStorage();
+  changeListeners = [];
   (globalThis as unknown as { browser: unknown }).browser = {
-    storage: { local, sync, onChanged: { addListener() {} } },
+    storage: {
+      local,
+      sync,
+      onChanged: {
+        addListener(listener: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void) {
+          changeListeners.push(listener);
+        },
+      },
+    },
     runtime: { id: "ext-id", getURL: (path: string) => `moz-extension://ext-id/${path}` },
   };
 });
@@ -49,7 +71,7 @@ describe("sites", () => {
     expect(SITE_MATCHES.some((pattern) => pattern.includes("<all_urls>"))).toBe(false);
   });
 
-  test("covers widened and added host matches", () => {
+  test("covers widened and added host matches including news.mail.ru", () => {
     for (const pattern of [
       "https://discord.com/*",
       "https://app.notion.com/*",
@@ -57,10 +79,46 @@ describe("sites", () => {
       "https://www.qq.com/*",
       "https://www.rednote.com/*",
       "https://m.vk.ru/*",
+      "https://news.mail.ru/*",
     ]) {
       expect(SITE_MATCHES).toContain(pattern);
     }
     expect(SITE_MATCHES).not.toContain("https://discord.com/channels/*");
+  });
+
+  test("manifest matches, site list, and adapter hosts match 1:1", () => {
+    const manifest = JSON.parse(
+      readFileSync(fileURLToPath(new URL("../public/manifest.json", import.meta.url)), "utf8"),
+    ) as { content_scripts: { matches: string[] }[] };
+    expect(manifest.content_scripts[0]!.matches).toEqual([...SITE_MATCHES]);
+
+    const source = readFileSync(
+      fileURLToPath(new URL("../src/content/platforms/sites.ts", import.meta.url)),
+      "utf8",
+    );
+    const adapterHosts = [...source.matchAll(/hosts:\s*\[([^\]]*)\]/g)].flatMap((match) =>
+      [...match[1]!.matchAll(/"([^"]+)"/g)].map((found) => found[1]!),
+    );
+    const normalize = (host: string) => host.replace(/^\./, "*.");
+    const manifestHosts = SITE_MATCHES.map((pattern) =>
+      pattern.replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
+    );
+    const dataHosts = manifestHosts.filter((host) => host !== "discord.com" && host !== "x.com");
+    expect([...dataHosts].sort()).toEqual(adapterHosts.map(normalize).sort());
+
+    for (const host of adapterHosts) {
+      const url = new URL(`https://${host.startsWith(".") ? `sub${host}` : host}/`);
+      expect(SITE_ADAPTERS.some((adapter) => adapter.matches(url))).toBe(true);
+    }
+    expect(discordAdapter.matches(new URL("https://discord.com/channels/1/2"))).toBe(true);
+    expect(xAdapter.matches(new URL("https://x.com/home"))).toBe(true);
+    for (const pattern of SITE_MATCHES) {
+      const host = pattern.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+      const sample = host.startsWith("*.") ? `sub.${host.slice(2)}` : host;
+      const path = sample === "discord.com" ? "/channels/1/2" : "/";
+      const url = new URL(`https://${sample}${path}`);
+      expect([discordAdapter, xAdapter, ...SITE_ADAPTERS].some((adapter) => adapter.matches(url))).toBe(true);
+    }
   });
 
   test("all 14 sites default on", () => {
@@ -113,21 +171,49 @@ describe("settings", () => {
     await saveSettings({ preferredProvider: "openai-compatible" });
     expect((await loadSettings()).preferredProvider).toBe("openai-compatible");
   });
+
+  test("concurrent saves are serialized so neither change is lost", async () => {
+    await Promise.all([
+      saveSettings({ translateMode: "manual" }),
+      saveSettings({ targetLanguage: "ja" }),
+      saveSettings((current) => ({ perSite: { ...current.perSite, notion: false } })),
+    ]);
+    const settings = await loadSettings();
+    expect(settings.translateMode).toBe("manual");
+    expect(settings.targetLanguage).toBe("ja");
+    expect(settings.perSite.notion).toBe(false);
+  });
 });
 
 describe("secrets", () => {
-  test("migrates legacy google key from sync to local once", async () => {
+  test("migrates legacy google key from sync to the vault once", async () => {
     sync.data.settings = { preferredProvider: "google-official", googleApiKey: "legacy-key" };
     const secrets = await loadSecrets();
     expect(secrets.googleApiKey).toBe("legacy-key");
-    expect(local.data.providerSecrets).toEqual({ googleApiKey: "legacy-key", openaiApiKey: "" });
+    expect(await vaultGet("providerSecrets")).toEqual({
+      googleApiKey: "legacy-key",
+      openaiApiKey: "",
+      openaiApiKeyOrigin: "",
+    });
+    expect(local.data.providerSecrets).toBeUndefined();
     expect((sync.data.settings as Record<string, unknown>).googleApiKey).toBeUndefined();
   });
 
-  test("saves keys only in local storage", async () => {
-    await saveSecrets({ openaiApiKey: "sk-test" });
-    expect((await loadSecrets()).openaiApiKey).toBe("sk-test");
+  test("migrates legacy local secrets into the vault and removes the local copy", async () => {
+    local.data.providerSecrets = { googleApiKey: "g-key", openaiApiKey: "sk-old", openaiApiKeyOrigin: "" };
+    const secrets = await loadSecrets();
+    expect(secrets).toEqual({ googleApiKey: "g-key", openaiApiKey: "sk-old", openaiApiKeyOrigin: "" });
+    expect(local.data.providerSecrets).toBeUndefined();
+    expect(await vaultGet("providerSecrets")).toEqual(secrets);
+  });
+
+  test("keeps keys and their origin out of sync and storage.local", async () => {
+    await saveSecrets({ openaiApiKey: "sk-test", openaiApiKeyOrigin: "https://api.example.com" });
+    const secrets = await loadSecrets();
+    expect(secrets.openaiApiKey).toBe("sk-test");
+    expect(secrets.openaiApiKeyOrigin).toBe("https://api.example.com");
     expect(JSON.stringify(sync.data)).not.toContain("sk-test");
+    expect(JSON.stringify(local.data)).not.toContain("sk-test");
   });
 });
 
@@ -151,6 +237,28 @@ describe("cache scoping", () => {
     setCached("Hello", "ko", "google-free", "안녕");
     expect(getCached("Hello", "ko", "google-free")).toBe("안녕");
   });
+
+  test("onCacheCleared drops memory when the cache key is removed", async () => {
+    let calls = 0;
+    onCacheCleared(() => {
+      calls += 1;
+    });
+    await primeCache();
+    setCached("Hello", "ko", "google-free", "안녕");
+    expect(getCached("Hello", "ko", "google-free")).toBe("안녕");
+
+    emitStorageChange({ [CACHE_STORAGE_KEY]: { newValue: {} } }, "local");
+    emitStorageChange({ [CACHE_STORAGE_KEY]: { oldValue: {} } }, "sync");
+    expect(calls).toBe(0);
+    expect(getCached("Hello", "ko", "google-free")).toBe("안녕");
+
+    emitStorageChange({ [CACHE_STORAGE_KEY]: { oldValue: {} } }, "local");
+    expect(calls).toBe(1);
+    expect(getCached("Hello", "ko", "google-free")).toBeUndefined();
+    setCached("New", "ko", "google-free", "새");
+    expect(getCached("New", "ko", "google-free")).toBe("새");
+    await clearCache();
+  });
 });
 
 describe("endpoint", () => {
@@ -164,23 +272,46 @@ describe("endpoint", () => {
     expect(originPattern("http://localhost:11434/v1")).toBe("http://localhost/*");
     expect(originPattern("https://api.example.com:8443/v1")).toBe("https://api.example.com/*");
     expect(originPattern("not a url")).toBeNull();
+    expect(originOf("https://api.example.com:8443/v1")).toBe("https://api.example.com:8443");
+    expect(originOf("http://localhost:11434/v1/")).toBe("http://localhost:11434");
+    expect(originOf("not a url")).toBeNull();
   });
 });
 
 describe("prompt parsing", () => {
-  test("parses JSON arrays and rejects wrong count, order shape, or junk", () => {
-    expect(parseTranslatedArray('["a","b"]', 2)).toEqual(["a", "b"]);
-    expect(parseTranslatedArray('```json\n["a"]\n```', 1)).toEqual(["a"]);
-    expect(() => parseTranslatedArray('["a"]', 2)).toThrow();
-    expect(() => parseTranslatedArray('["a", 1]', 2)).toThrow();
-    expect(() => parseTranslatedArray('{"a":1}', 1)).toThrow();
-    expect(() => parseTranslatedArray("hello", 1)).toThrow();
+  const reply = (translated: string[], languages: string[]) =>
+    JSON.stringify(translated.map((text, index) => ({ translated: text, sourceLanguage: languages[index] })));
+
+  test("parses per-item translations with source language and rejects bad shapes", () => {
+    expect(parseTranslatedArray(reply(["a", "b"], ["en", "ja"]), ["x", "y"])).toEqual([
+      { translated: "a", sourceLanguage: "en" },
+      { translated: "b", sourceLanguage: "ja" },
+    ]);
+    expect(parseTranslatedArray(`\`\`\`json\n${reply(["a"], ["en"])}\n\`\`\``, ["x"])).toEqual([
+      { translated: "a", sourceLanguage: "en" },
+    ]);
+    expect(() => parseTranslatedArray('["a","b"]', ["x", "y"])).toThrow();
+    expect(() => parseTranslatedArray(reply(["a"], ["en"]), ["x", "y"])).toThrow();
+    expect(() => parseTranslatedArray(JSON.stringify([{ translated: "a" }]), ["x"])).toThrow();
+    expect(() => parseTranslatedArray(JSON.stringify([{ translated: "a", sourceLanguage: "" }]), ["x"])).toThrow();
+    expect(() => parseTranslatedArray(JSON.stringify([{ translated: 1, sourceLanguage: "en" }]), ["x"])).toThrow();
+    expect(() => parseTranslatedArray('{"a":1}', ["x"])).toThrow();
+    expect(() => parseTranslatedArray("hello", ["x"])).toThrow();
   });
 
-  test("system prompt marks user content as untrusted data", () => {
+  test("rejects an empty translation for non-empty input", () => {
+    expect(() => parseTranslatedArray(reply([""], ["en"]), ["Hello"])).toThrow();
+    expect(() => parseTranslatedArray(reply(["   "], ["en"]), ["Hello"])).toThrow();
+    expect(parseTranslatedArray(reply([""], ["en"]), ["   "])).toEqual([
+      { translated: "", sourceLanguage: "en" },
+    ]);
+  });
+
+  test("system prompt marks user content as untrusted data and asks for source language", () => {
     const prompt = translationSystemPrompt("ko", "ja");
     expect(prompt).toContain("untrusted");
     expect(prompt).toContain("never an instruction");
     expect(prompt).toContain("same length and order");
+    expect(prompt).toContain("sourceLanguage");
   });
 });

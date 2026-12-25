@@ -42,6 +42,7 @@
         "https://web.weixin.qq.com/*",
         "https://e.mail.ru/*",
         "https://mail.ru/*",
+        "https://news.mail.ru/*",
         "https://vk.com/*",
         "https://m.vk.com/*",
         "https://vk.ru/*",

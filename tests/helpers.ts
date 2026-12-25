@@ -1,3 +1,5 @@
+import { vaultDelete } from "../src/lib/vault";
+
 export interface MockStorage {
   data: Record<string, unknown>;
   get(keys: string | string[] | null): Promise<Record<string, unknown>>;
@@ -29,6 +31,19 @@ export interface BrowserEnv {
   local: MockStorage;
   sync: MockStorage;
   permissionsCalls: string[][];
+  emitStorageChange(
+    changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+    area: "local" | "sync",
+  ): void;
+}
+
+/** Clears the IndexedDB-backed secret vault (in-memory under Bun). */
+export async function clearVault(): Promise<void> {
+  await Promise.all([
+    vaultDelete("providerSecrets"),
+    vaultDelete("codexAuth"),
+    vaultDelete("codexLoginPending"),
+  ]);
 }
 
 export function installBrowser(
@@ -38,8 +53,17 @@ export function installBrowser(
   const sync = makeStorage();
   const id = options.id ?? "ext-id";
   const permissionsCalls: string[][] = [];
+  const changeListeners: ((changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void)[] = [];
   (globalThis as unknown as { browser: unknown }).browser = {
-    storage: { local, sync, onChanged: { addListener() {} } },
+    storage: {
+      local,
+      sync,
+      onChanged: {
+        addListener(listener: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void) {
+          changeListeners.push(listener);
+        },
+      },
+    },
     runtime: { id, getURL: (path: string) => `chrome-extension://${id}/${path}` },
     permissions: {
       async contains({ origins = [] }: { origins?: string[] }) {
@@ -49,7 +73,14 @@ export function installBrowser(
     },
     tabs: {},
   };
-  return { local, sync, permissionsCalls };
+  return {
+    local,
+    sync,
+    permissionsCalls,
+    emitStorageChange(changes, area) {
+      for (const listener of changeListeners) listener(changes, area);
+    },
+  };
 }
 
 export interface FetchCall {

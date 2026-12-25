@@ -75,7 +75,7 @@ export const SITES: readonly SiteInfo[] = [
   {
     id: "mailru",
     label: "Mail.ru",
-    matches: ["https://e.mail.ru/*", "https://mail.ru/*"],
+    matches: ["https://e.mail.ru/*", "https://mail.ru/*", "https://news.mail.ru/*"],
     defaultEnabled: true,
   },
   {

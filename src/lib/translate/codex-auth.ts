@@ -1,5 +1,6 @@
 import { ext } from "../browser";
 import { hasOrigins } from "../permissions";
+import { vaultDelete, vaultGet, vaultSet } from "../vault";
 import { TranslationError } from "./types";
 
 /**
@@ -14,7 +15,8 @@ import { TranslationError } from "./types";
  *   4. POST {issuer}/oauth/token (form) authorization_code + PKCE verifier
  *   5. refresh: POST {issuer}/oauth/token (JSON) refresh_token grant
  *
- * Tokens are stored only in storage.local and never sent to content scripts.
+ * Tokens are stored only in the extension-origin vault (IndexedDB) and never sent
+ * to content scripts. Older builds kept them in storage.local; reads migrate them.
  */
 
 export const CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -28,6 +30,7 @@ const PENDING_KEY = "codexLoginPending";
 const DEVICE_TTL_MS = 15 * 60 * 1000;
 const REFRESH_MARGIN_MS = 60_000;
 const DEFAULT_INTERVAL_MS = 5000;
+const REVOKE_TIMEOUT_MS = 10_000;
 
 export interface CodexTokens {
   accessToken: string;
@@ -113,6 +116,7 @@ export async function startLogin(): Promise<CodexLoginStart> {
     return { userCode: existing.userCode, verificationUrl: existing.verificationUrl };
   }
 
+  const generation = authGeneration;
   let response: Response;
   try {
     response = await fetch(`${CODEX_ISSUER}/api/accounts/deviceauth/usercode`, {
@@ -122,6 +126,9 @@ export async function startLogin(): Promise<CodexLoginStart> {
     });
   } catch (error) {
     throw new TranslationError("device login request failed", "codex", "network", { cause: error });
+  }
+  if (generation !== authGeneration) {
+    throw new TranslationError("Codex login was cancelled", "codex", "auth");
   }
   if (!response.ok) {
     throw new TranslationError(
@@ -135,6 +142,9 @@ export async function startLogin(): Promise<CodexLoginStart> {
   if (!parsed) {
     throw new TranslationError("device login returned an unexpected response", "codex", "unknown");
   }
+  if (generation !== authGeneration) {
+    throw new TranslationError("Codex login was cancelled", "codex", "auth");
+  }
 
   const pending: CodexPending = {
     deviceAuthId: parsed.deviceAuthId,
@@ -144,16 +154,41 @@ export async function startLogin(): Promise<CodexLoginStart> {
     expiresAt: Date.now() + DEVICE_TTL_MS,
     error: "",
   };
-  await ext().storage.local.set({ [PENDING_KEY]: pending });
+  await vaultSet(PENDING_KEY, pending);
+  if (generation !== authGeneration) {
+    await clearPendingIf(pending);
+    throw new TranslationError("Codex login was cancelled", "codex", "auth");
+  }
   ensurePolling();
   return { userCode: pending.userCode, verificationUrl: pending.verificationUrl };
 }
 
 export async function logout(): Promise<void> {
-  await ext().storage.local.remove([AUTH_KEY, PENDING_KEY]);
+  // Bump first so any in-flight exchange or refresh discards its result.
+  authGeneration += 1;
+  const tokens = await readTokens();
+  await vaultDelete(AUTH_KEY);
+  await vaultDelete(PENDING_KEY);
+  if (!tokens?.refreshToken) return;
+  try {
+    await fetch(`${CODEX_ISSUER}/oauth/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: tokens.refreshToken,
+        token_type_hint: "refresh_token",
+        client_id: CODEX_CLIENT_ID,
+      }),
+      signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+    });
+  } catch {
+    // Local logout stands even when the server cannot be reached.
+  }
 }
 
 export async function resumePendingLogin(): Promise<void> {
+  // Touching tokens migrates legacy storage.local records on startup.
+  await readTokens();
   const pending = await readPending();
   if (!pending) return;
   if (pending.expiresAt <= Date.now()) {
@@ -191,8 +226,9 @@ export function refreshTokens(
 }
 
 async function doRefresh(reason: string): Promise<CodexTokens> {
+  const generation = authGeneration;
   const current = await readTokens();
-  if (!current || !current.refreshToken) {
+  if (!current || !current.refreshToken || generation !== authGeneration) {
     throw new TranslationError("Codex is not logged in", "codex", "auth");
   }
 
@@ -230,7 +266,7 @@ async function doRefresh(reason: string): Promise<CodexTokens> {
   }
 
   const latest = await readTokens();
-  if (!latest || latest.refreshToken !== current.refreshToken) {
+  if (!latest || latest.refreshToken !== current.refreshToken || generation !== authGeneration) {
     // Logged out or re-logged in while the request was in flight; discard.
     throw new TranslationError("Codex is not logged in", "codex", "auth");
   }
@@ -241,23 +277,35 @@ async function doRefresh(reason: string): Promise<CodexTokens> {
     payload.refresh_token ?? latest.refreshToken,
     latest,
   );
-  await writeTokens(tokens);
+  if (!(await writeTokensIfCurrent(tokens, generation))) {
+    throw new TranslationError("Codex is not logged in", "codex", "auth");
+  }
   return tokens;
 }
 
+let authGeneration = 0;
 let pollLoop: Promise<void> | null = null;
+let pollAgain = false;
 
 function ensurePolling(): void {
-  if (pollLoop) return;
+  if (pollLoop) {
+    pollAgain = true;
+    return;
+  }
   pollLoop = pollLoopRun()
     .catch(() => {})
     .finally(() => {
       pollLoop = null;
+      if (pollAgain) {
+        pollAgain = false;
+        ensurePolling();
+      }
     });
 }
 
 async function pollLoopRun(): Promise<void> {
   for (;;) {
+    const generation = authGeneration;
     const pending = await readPending();
     if (!pending || pending.error) return;
     if (pending.expiresAt <= Date.now()) {
@@ -267,8 +315,10 @@ async function pollLoopRun(): Promise<void> {
     await sleep(Math.min(pending.intervalMs, Math.max(0, pending.expiresAt - Date.now())));
     // Touching storage every tick keeps the MV3 worker alive during a login wait.
     await ext().storage.local.get(PENDING_KEY);
+    if (generation !== authGeneration) return;
     const current = await readPending();
-    if (!current || current.deviceAuthId !== pending.deviceAuthId || current.error) return;
+    if (!current || current.error) return;
+    if (current.deviceAuthId !== pending.deviceAuthId) continue;
     if (current.expiresAt <= Date.now()) {
       await clearPendingIf(current);
       return;
@@ -285,9 +335,10 @@ async function pollLoopRun(): Promise<void> {
         }),
       });
     } catch {
-      await setPendingError(current, "network request failed");
-      return;
+      // Transient network failure: keep polling until the code expires.
+      continue;
     }
+    if (generation !== authGeneration) return;
     if (response.status === 403 || response.status === 404) continue;
     if (!response.ok) {
       await setPendingError(current, `HTTP ${String(response.status)}`);
@@ -302,10 +353,11 @@ async function pollLoopRun(): Promise<void> {
 
     try {
       const tokens = await exchangeDeviceCode(code.authorizationCode, code.codeVerifier);
+      if (generation !== authGeneration) return;
       const still = await readPending();
       if (!still || still.deviceAuthId !== current.deviceAuthId) return;
-      await writeTokens(tokens);
-      await ext().storage.local.remove(PENDING_KEY);
+      if (!(await writeTokensIfCurrent(tokens, generation))) return;
+      await clearPendingIf(current);
       return;
     } catch (error) {
       await setPendingError(current, error instanceof Error ? error.message : "token exchange failed");
@@ -343,37 +395,42 @@ async function exchangeDeviceCode(code: string, codeVerifier: string): Promise<C
 }
 
 async function readTokens(): Promise<CodexTokens | null> {
-  const stored = await ext().storage.local.get(AUTH_KEY);
-  return parseTokens(stored[AUTH_KEY]);
+  return parseTokens(await vaultGet(AUTH_KEY));
 }
 
-async function writeTokens(tokens: CodexTokens): Promise<void> {
-  await ext().storage.local.set({ [AUTH_KEY]: tokens });
+async function writeTokensIfCurrent(tokens: CodexTokens, generation: number): Promise<boolean> {
+  if (generation !== authGeneration) return false;
+  await vaultSet(AUTH_KEY, tokens);
+  if (generation !== authGeneration) {
+    // Logout raced with the write: remove what we just stored.
+    await clearTokensIfRefreshToken(tokens.refreshToken);
+    return false;
+  }
+  return true;
 }
 
 async function clearTokensIfRefreshToken(refreshToken: string): Promise<void> {
   const current = await readTokens();
   if (current && current.refreshToken === refreshToken) {
-    await ext().storage.local.remove(AUTH_KEY);
+    await vaultDelete(AUTH_KEY);
   }
 }
 
 async function readPending(): Promise<CodexPending | null> {
-  const stored = await ext().storage.local.get(PENDING_KEY);
-  return parsePending(stored[PENDING_KEY]);
+  return parsePending(await vaultGet(PENDING_KEY));
 }
 
 async function clearPendingIf(match: CodexPending): Promise<void> {
   const current = await readPending();
   if (current && current.deviceAuthId === match.deviceAuthId) {
-    await ext().storage.local.remove(PENDING_KEY);
+    await vaultDelete(PENDING_KEY);
   }
 }
 
 async function setPendingError(match: CodexPending, message: string): Promise<void> {
   const current = await readPending();
   if (!current || current.deviceAuthId !== match.deviceAuthId) return;
-  await ext().storage.local.set({ [PENDING_KEY]: { ...current, error: message } });
+  await vaultSet(PENDING_KEY, { ...current, error: message });
 }
 
 function parseUserCode(value: unknown): { deviceAuthId: string; userCode: string; intervalMs: number } | null {

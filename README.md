@@ -54,21 +54,21 @@ After changing code, rebuild and press the reload button for the extension in `c
 
 - **Google web translation**: default, needs no key, uses an undocumented endpoint, and may be rate-limited or change without notice.
 - **Google Cloud Translation**: enter a Cloud Translation v2 API key.
-- **OpenAI-compatible API**: enter a base URL (for example `https://api.openai.com/v1` or `http://localhost:11434/v1`), an optional API key, and a model. Press **주소 접근 허용** to grant optional host permission for that exact origin. `http://` addresses send the API key unencrypted.
-- **ChatGPT Codex (OAuth2)**: press **로그인**, grant access to `auth.openai.com` and `chatgpt.com`, open the verification page, and enter the shown code. This uses the device authorization flow from [openai/codex](https://github.com/openai/codex) because a browser extension cannot open the CLI's localhost callback server. Tokens are stored only in `storage.local`, refreshed one request at a time, and deleted on logout. The default model is `gpt-6.3-astra` (the first model in `openai/codex`'s `models.json` at the time of writing) and can be edited in the popup.
+- **OpenAI-compatible API**: enter a base URL (for example `https://api.openai.com/v1` or `http://localhost:11434/v1`), an optional API key, and a model. Press **주소 접근 허용** to grant optional host permission for that exact origin. The key is bound to the exact origin (scheme, host, and port) it was entered for; if you change the base URL, the stored key is cleared and must be entered again. `http://` addresses send the API key unencrypted. In Firefox the extension overrides the default MV3 CSP so plain-`http://` addresses are not upgraded to `https://`.
+- **ChatGPT Codex (OAuth2)**: press **로그인**, grant access to `auth.openai.com` and `chatgpt.com`, open the verification page, and enter the shown code. This uses the device authorization flow from [openai/codex](https://github.com/openai/codex) because a browser extension cannot open the CLI's localhost callback server. Tokens are stored only in the extension's IndexedDB vault (unreadable by content scripts), refreshed one request at a time, and deleted and revoked on logout. The default model is `gpt-6.3-astra` (the first model in `openai/codex`'s `models.json` at the time of writing) and can be edited in the popup.
 
 Only the engine you choose receives text. If it fails or hits a rate limit, the original text stays visible and the text is not sent to another engine. The cache is keyed by engine and model (and base URL for the OpenAI-compatible engine).
 
 ### Privacy and permissions
 
 - Text from sites you enable and choose to translate is sent to the selected engine: Google, the OpenAI-compatible base URL you entered, or `chatgpt.com` for Codex.
-- Settings are stored in `browser.storage.sync`. API keys and Codex OAuth tokens are stored only in `browser.storage.local` and are never placed in sync settings, page content, or logs.
+- Settings are stored in `browser.storage.sync`. API keys and Codex OAuth tokens are stored only in an IndexedDB vault inside the extension origin (unreadable by content scripts; older `storage.local` copies are migrated on first read) and are never placed in sync settings, page content, or logs. The OpenAI-compatible key is sent only to the origin it was saved for.
 - The manifest requests `storage` and host permissions only for the two Google endpoints. Optional host permissions (`https://*/*`, `http://*/*`) are requested at runtime only for the exact origin you enter or for `auth.openai.com` and `chatgpt.com` when starting Codex login. Content scripts match only the supported sites; there is no `<all_urls>` and no `tabs` permission.
 - Firefox `data_collection_permissions`: `personalCommunications` (messages and mail), `websiteContent` (posts and documents), and `authenticationInfo` (API keys and OAuth tokens sent to the selected engine).
 
 ### Supported URLs
 
-`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`
+`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`
 
 ## 한국어
 
@@ -122,18 +122,18 @@ bun run check-build
 
 - **Google 웹 번역**: 기본 엔진이며 키가 필요 없습니다. 비공식 엔드포인트를 사용하므로 속도 제한이나 서비스 변경의 영향을 받을 수 있습니다.
 - **Google Cloud Translation**: Cloud Translation v2 API 키를 입력합니다.
-- **OpenAI 호환 API**: 기본 URL(예: `https://api.openai.com/v1`, `http://localhost:11434/v1`), API 키(선택), 모델을 입력합니다. **주소 접근 허용**을 눌러 입력한 주소의 정확한 origin에만 선택적 호스트 권한을 허용합니다. `http://` 주소는 API 키가 암호화되지 않은 채 전송됩니다.
-- **ChatGPT Codex (OAuth2)**: **로그인**을 누르고 `auth.openai.com`과 `chatgpt.com` 접근을 허용한 뒤 인증 페이지에서 표시된 코드를 입력합니다. 브라우저 확장 기능은 CLI의 localhost 콜백 서버를 열 수 없어 [openai/codex](https://github.com/openai/codex)의 기기 인증 흐름을 사용합니다. 토큰은 `storage.local`에만 저장하고 갱신은 한 번에 하나만 실행하며 로그아웃 시 삭제합니다. 기본 모델은 `gpt-6.3-astra`(작성 시점 `openai/codex` `models.json`의 첫 모델)이며 팝업에서 바꿀 수 있습니다.
+- **OpenAI 호환 API**: 기본 URL(예: `https://api.openai.com/v1`, `http://localhost:11434/v1`), API 키(선택), 모델을 입력합니다. **주소 접근 허용**을 눌러 입력한 주소의 정확한 origin에만 선택적 호스트 권한을 허용합니다. API 키는 입력한 정확한 origin(스킴·호스트·포트)에 묶이며, 기본 URL을 바꾸면 저장된 키를 지우고 다시 입력해야 합니다. `http://` 주소는 API 키가 암호화되지 않은 채 전송됩니다. Firefox에서는 기본 MV3 CSP를 재정의해 `http://` 주소가 `https://`로 강제 승격되지 않게 합니다.
+- **ChatGPT Codex (OAuth2)**: **로그인**을 누르고 `auth.openai.com`과 `chatgpt.com` 접근을 허용한 뒤 인증 페이지에서 표시된 코드를 입력합니다. 브라우저 확장 기능은 CLI의 localhost 콜백 서버를 열 수 없어 [openai/codex](https://github.com/openai/codex)의 기기 인증 흐름을 사용합니다. 토큰은 확장 origin의 IndexedDB 보관소(콘텐츠 스크립트에서 읽을 수 없음)에만 저장하고 갱신은 한 번에 하나만 실행하며 로그아웃 시 삭제하고 서버에서도 폐기합니다. 기본 모델은 `gpt-6.3-astra`(작성 시점 `openai/codex` `models.json`의 첫 모델)이며 팝업에서 바꿀 수 있습니다.
 
 사용자가 고른 엔진으로만 글을 보냅니다. 실패하거나 한도에 걸리면 원문을 그대로 두고 다른 엔진으로 보내지 않습니다. 캐시는 엔진과 모델(OpenAI 호환 엔진은 기본 URL 포함)별로 나뉩니다.
 
 ### 개인정보 및 권한
 
 - 사용자가 켜고 번역하기로 한 사이트의 글은 선택한 엔진(Google, 입력한 OpenAI 호환 주소, Codex의 경우 `chatgpt.com`)으로 전송됩니다.
-- 설정은 `browser.storage.sync`에 저장합니다. API 키와 Codex OAuth 토큰은 `browser.storage.local`에만 저장하며 동기화 설정, 페이지 내용, 로그에 넣지 않습니다.
+- 설정은 `browser.storage.sync`에 저장합니다. API 키와 Codex OAuth 토큰은 확장 origin의 IndexedDB 보관소(콘텐츠 스크립트에서 읽을 수 없음, 이전 `storage.local` 값은 첫 읽기 시 이전)에만 저장하며 동기화 설정, 페이지 내용, 로그에 넣지 않습니다. OpenAI 호환 API 키는 저장한 origin으로만 전송합니다.
 - 매니페스트 권한은 `storage`와 Google 엔드포인트 두 곳의 호스트 권한뿐입니다. 선택적 호스트 권한(`https://*/*`, `http://*/*`)은 사용자가 입력한 정확한 origin 또는 Codex 로그인 시작 시 `auth.openai.com`과 `chatgpt.com`에만 실행 중 요청합니다. 콘텐츠 스크립트는 지원 사이트만 일치하며 `<all_urls>`와 `tabs` 권한은 없습니다.
 - Firefox `data_collection_permissions`: `personalCommunications`(메시지·메일), `websiteContent`(게시물·문서), `authenticationInfo`(선택한 엔진으로 보내는 API 키·OAuth 토큰).
 
 ### 지원 주소
 
-`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`
+`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`

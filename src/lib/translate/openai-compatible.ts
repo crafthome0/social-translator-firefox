@@ -47,7 +47,6 @@ export async function translateBatch(
       headers,
       body: JSON.stringify({
         model: config.model,
-        temperature: 0,
         messages: [
           { role: "system", content: translationSystemPrompt(targetLanguage, sourceLanguage) },
           { role: "user", content: JSON.stringify(texts) },
@@ -66,9 +65,9 @@ export async function translateBatch(
     throw new TranslationError("unexpected response shape", "openai-compatible", "unknown");
   }
 
-  let translated: string[];
+  let items: ReturnType<typeof parseTranslatedArray>;
   try {
-    translated = parseTranslatedArray(content, texts.length);
+    items = parseTranslatedArray(content, texts);
   } catch (error) {
     throw new TranslationError(
       error instanceof Error ? error.message : "unexpected response shape",
@@ -77,9 +76,10 @@ export async function translateBatch(
     );
   }
 
-  return texts.map((_text, index) => ({
-    translated: translated[index] ?? "",
-    sourceLanguage: sourceLanguage && sourceLanguage !== "auto" ? sourceLanguage : "und",
+  const explicitSource = sourceLanguage && sourceLanguage !== "auto" ? sourceLanguage : null;
+  return items.map((item) => ({
+    translated: item.translated,
+    sourceLanguage: explicitSource ?? item.sourceLanguage,
     provider: "openai-compatible" as const,
   }));
 }

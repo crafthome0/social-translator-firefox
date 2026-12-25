@@ -83,6 +83,11 @@ async function writeManifest(target: Target): Promise<void> {
   const manifest: Record<string, unknown> = { ...base };
   if (target === "firefox") {
     manifest.background = { scripts: ["background.js"] };
+    // Firefox's default MV3 CSP adds upgrade-insecure-requests, which blocks
+    // plain-http OpenAI-compatible servers (e.g. localhost on another machine).
+    manifest.content_security_policy = {
+      extension_pages: "script-src 'self'; object-src 'self';",
+    };
     manifest.browser_specific_settings = {
       gecko: {
         id: "social-translator@crafthome0.github.io",

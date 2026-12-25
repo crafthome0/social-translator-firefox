@@ -29,8 +29,14 @@ export function chatCompletionsUrl(raw: string): URL {
   return url;
 }
 
-/** Match pattern for the exact origin; ports are not part of match patterns. */
+/** Match pattern for the host; ports are not part of match patterns. */
 export function originPattern(raw: string): string | null {
   const url = parseBaseUrl(raw);
   return url ? `${url.protocol}//${url.hostname}/*` : null;
+}
+
+/** Exact origin including port, used to bind an API key to the address it was entered for. */
+export function originOf(raw: string): string | null {
+  const url = parseBaseUrl(raw);
+  return url ? url.origin : null;
 }

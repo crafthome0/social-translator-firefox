@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { handleMessage, type Sender } from "../src/background/handler";
+import { vaultGet, vaultSet } from "../src/lib/vault";
 import {
+  clearVault,
   installBrowser,
   installFetch,
   jsonResponse,
+  sleep,
   sseResponse,
   type BrowserEnv,
 } from "./helpers";
@@ -13,7 +16,11 @@ let env: BrowserEnv;
 const tabSender: Sender = { id: "ext-id", url: "https://x.com/home", tab: { id: 1 } };
 const popupSender: Sender = { id: "ext-id", url: "chrome-extension://ext-id/popup.html" };
 
-beforeEach(() => {
+const items = (rows: [translated: string, sourceLanguage: string][]) =>
+  JSON.stringify(rows.map(([translated, sourceLanguage]) => ({ translated, sourceLanguage })));
+
+beforeEach(async () => {
+  await clearVault();
   env = installBrowser();
 });
 
@@ -53,7 +60,7 @@ describe("background message handling", () => {
   });
 
   test("google-official failure does not silently fall back to google-free", async () => {
-    env.local.data.providerSecrets = { googleApiKey: "bad-key", openaiApiKey: "" };
+    await vaultSet("providerSecrets", { googleApiKey: "bad-key", openaiApiKey: "", openaiApiKeyOrigin: "" });
     const calls = installFetch(() => new Response("", { status: 403 }));
     const { keptOpen, reply } = await send(
       { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "google-official" },
@@ -72,9 +79,13 @@ describe("background message handling", () => {
       openaiModel: "stored-model",
       codexModel: "gpt-6.3-astra",
     };
-    env.local.data.providerSecrets = { googleApiKey: "", openaiApiKey: "stored-key" };
+    await vaultSet("providerSecrets", {
+      googleApiKey: "",
+      openaiApiKey: "stored-key",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
     const calls = installFetch(() =>
-      jsonResponse({ choices: [{ message: { content: '["안녕"]' } }] }),
+      jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] }),
     );
     const { reply } = await send(
       {
@@ -89,16 +100,100 @@ describe("background message handling", () => {
     );
     expect(reply).toMatchObject({
       ok: true,
-      value: [{ translated: "안녕", sourceLanguage: "und", provider: "openai-compatible" }],
+      value: [{ translated: "안녕", sourceLanguage: "en", provider: "openai-compatible" }],
     });
     const headers = calls[0]!.init.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer stored-key");
     expect(JSON.parse(String(calls[0]!.init.body)).model).toBe("stored-model");
   });
 
+  test("sends the OpenAI key only to the origin it was saved for", async () => {
+    env.sync.data.settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://llm.example.com/v1",
+      openaiModel: "m",
+    };
+    await vaultSet("providerSecrets", {
+      googleApiKey: "",
+      openaiApiKey: "sk-origin-bound",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
+    const calls = installFetch(() =>
+      jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] }),
+    );
+    const request = {
+      kind: "translate-batch",
+      texts: ["Hi"],
+      targetLanguage: "ko",
+      preferredProvider: "openai-compatible",
+    };
+
+    await send(request, tabSender);
+    expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer sk-origin-bound");
+
+    for (const changed of ["https://other.example.com/v1", "https://llm.example.com:8443/v1", "http://llm.example.com/v1"]) {
+      env.sync.data.settings = {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: changed,
+        openaiModel: "m",
+      };
+      const before = calls.length;
+      const { reply } = await send(request, tabSender);
+      expect(reply).toMatchObject({ ok: true });
+      const call = calls[before]!;
+      expect(call.url.startsWith(changed)).toBe(true);
+      expect((call.init.headers as Record<string, string>).Authorization).toBeUndefined();
+      expect(String(call.init.body)).not.toContain("sk-origin-bound");
+    }
+
+    // A legacy key without a recorded origin is never sent.
+    await vaultSet("providerSecrets", { googleApiKey: "", openaiApiKey: "sk-legacy", openaiApiKeyOrigin: "" });
+    env.sync.data.settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://llm.example.com/v1",
+      openaiModel: "m",
+    };
+    const before = calls.length;
+    await send(request, tabSender);
+    expect((calls[before]!.init.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+
+  test("limits how many translation requests run at once", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls = installFetch(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await gate;
+      inFlight -= 1;
+      return jsonResponse([["안녕"], ["en"]]);
+    });
+    const pending = Array.from({ length: 4 }, (_, index) =>
+      send(
+        {
+          kind: "translate-batch",
+          texts: [`Text ${String(index)}`],
+          targetLanguage: "ko",
+          preferredProvider: "google-free",
+        },
+        tabSender,
+      ),
+    );
+    await sleep(20);
+    expect(calls).toHaveLength(2);
+    release();
+    const replies = await Promise.all(pending);
+    expect(maxInFlight).toBe(2);
+    for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
+  });
+
   test("codex translation uses the model from settings", async () => {
     env.sync.data.settings = { preferredProvider: "codex", codexModel: "custom-codex-model" };
-    env.local.data.codexAuth = {
+    await vaultSet("codexAuth", {
       accessToken: "access-1",
       refreshToken: "refresh-1",
       idToken: "",
@@ -106,10 +201,10 @@ describe("background message handling", () => {
       email: "",
       planType: "",
       expiresAt: Date.now() + 3_600_000,
-    };
+    });
     const calls = installFetch(() =>
       sseResponse([
-        { type: "response.output_text.delta", delta: '["안녕"]' },
+        { type: "response.output_text.delta", delta: items([["안녕", "en"]]) },
         { type: "response.completed", response: { output: [] } },
       ]),
     );
@@ -117,7 +212,7 @@ describe("background message handling", () => {
       { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "codex" },
       tabSender,
     );
-    expect(reply).toMatchObject({ ok: true, value: [{ translated: "안녕", provider: "codex" }] });
+    expect(reply).toMatchObject({ ok: true, value: [{ translated: "안녕", sourceLanguage: "en", provider: "codex" }] });
     expect(JSON.parse(String(calls[0]!.init.body)).model).toBe("custom-codex-model");
   });
 
@@ -128,5 +223,27 @@ describe("background message handling", () => {
     const fromPopup = await send({ kind: "codex-status" }, popupSender);
     expect(fromPopup.keptOpen).toBe(true);
     expect(fromPopup.reply).toEqual({ ok: true, value: { loggedIn: false } });
+  });
+
+  test("content scripts cannot read secrets through any message", async () => {
+    await vaultSet("providerSecrets", {
+      googleApiKey: "g-secret",
+      openaiApiKey: "sk-secret",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
+    await vaultSet("codexAuth", {
+      accessToken: "access-secret",
+      refreshToken: "refresh-secret",
+      idToken: "",
+      accountId: "acct-1",
+      email: "",
+      planType: "",
+      expiresAt: Date.now() + 3_600_000,
+    });
+    expect(await vaultGet("providerSecrets")).toBeDefined();
+    for (const kind of ["codex-status", "codex-login-start", "codex-logout"]) {
+      const result = await send({ kind }, tabSender);
+      expect(result).toEqual({ keptOpen: false, reply: { ok: false, error: "forbidden" } });
+    }
   });
 });

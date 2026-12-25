@@ -95,10 +95,13 @@ async function requestChunk(
     throw new TranslationError("unexpected response shape", "google-official", "unknown");
   }
 
-  return texts.map((_original, index) => {
+  return texts.map((original, index) => {
     const entry = translations[index];
     if (!entry || typeof entry.translatedText !== "string") {
       throw new TranslationError("unexpected response shape", "google-official", "unknown");
+    }
+    if (original.trim() !== "" && entry.translatedText.trim() === "") {
+      throw new TranslationError("provider returned an empty translation", "google-official", "unknown");
     }
     return {
       translated: entry.translatedText,

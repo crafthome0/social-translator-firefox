@@ -1,27 +1,40 @@
 import { ext } from "./browser";
+import { vaultGet, vaultSet } from "./vault";
 
 /**
- * Provider API keys live in `storage.local`, never `storage.sync`, and are read
- * only by the background page and the popup — never by content scripts.
+ * Provider API keys live in the IndexedDB secret vault (vault.ts), never
+ * `storage.sync` or `storage.local`, so content scripts cannot read them.
+ * The OpenAI-compatible key is bound to the origin it was entered for; the
+ * background sends it only while the configured base URL has that origin.
  */
 export interface ProviderSecrets {
   googleApiKey: string;
   openaiApiKey: string;
+  /** `URL.origin` of the base URL the OpenAI-compatible key was entered for. */
+  openaiApiKeyOrigin: string;
 }
 
 const KEY = "providerSecrets";
-const DEFAULTS: ProviderSecrets = { googleApiKey: "", openaiApiKey: "" };
+const DEFAULTS: ProviderSecrets = { googleApiKey: "", openaiApiKey: "", openaiApiKeyOrigin: "" };
 
 export async function loadSecrets(): Promise<ProviderSecrets> {
   await migrateLegacyGoogleKey();
-  const stored = await ext().storage.local.get(KEY);
-  return parse(stored[KEY]);
+  return parse(await vaultGet(KEY));
 }
 
-export async function saveSecrets(patch: Partial<ProviderSecrets>): Promise<ProviderSecrets> {
-  const next = { ...(await loadSecrets()), ...patch };
-  await ext().storage.local.set({ [KEY]: next });
-  return next;
+let saveQueue: Promise<unknown> = Promise.resolve();
+
+export function saveSecrets(patch: Partial<ProviderSecrets>): Promise<ProviderSecrets> {
+  const run = saveQueue.then(async () => {
+    const next = { ...(await loadSecrets()), ...patch };
+    await vaultSet(KEY, next);
+    return next;
+  });
+  saveQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
 }
 
 function parse(value: unknown): ProviderSecrets {
@@ -29,10 +42,14 @@ function parse(value: unknown): ProviderSecrets {
   return {
     googleApiKey: typeof stored.googleApiKey === "string" ? stored.googleApiKey : DEFAULTS.googleApiKey,
     openaiApiKey: typeof stored.openaiApiKey === "string" ? stored.openaiApiKey : DEFAULTS.openaiApiKey,
+    openaiApiKeyOrigin:
+      typeof stored.openaiApiKeyOrigin === "string"
+        ? stored.openaiApiKeyOrigin
+        : DEFAULTS.openaiApiKeyOrigin,
   };
 }
 
-/** Older builds stored the Google key in sync settings; move it once to local. */
+/** Older builds stored the Google key in sync settings; move it once to the vault. */
 async function migrateLegacyGoogleKey(): Promise<void> {
   let syncStored: Record<string, unknown>;
   try {
@@ -46,10 +63,9 @@ async function migrateLegacyGoogleKey(): Promise<void> {
   const legacy = record.googleApiKey;
   if (typeof legacy !== "string" || legacy.length === 0) return;
 
-  const localStored = await ext().storage.local.get(KEY);
-  const current = parse(localStored[KEY]);
+  const current = parse(await vaultGet(KEY));
   if (!current.googleApiKey) {
-    await ext().storage.local.set({ [KEY]: { ...current, googleApiKey: legacy } });
+    await vaultSet(KEY, { ...current, googleApiKey: legacy });
   }
   const { googleApiKey: _removed, ...rest } = record;
   await ext().storage.sync.set({ settings: rest });

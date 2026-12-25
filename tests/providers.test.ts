@@ -4,8 +4,10 @@ import { translateBatch as translateCodex } from "../src/lib/translate/codex";
 import { translateBatch as translateGoogleFree } from "../src/lib/translate/google-free";
 import { translateBatch as translateGoogleOfficial } from "../src/lib/translate/google-official";
 import { TranslationError } from "../src/lib/translate/types";
+import { vaultSet } from "../src/lib/vault";
 import {
   authPayload,
+  clearVault,
   installBrowser,
   installFetch,
   jsonResponse,
@@ -16,13 +18,19 @@ import {
 
 let env: BrowserEnv;
 
-beforeEach(() => {
+beforeEach(async () => {
+  await clearVault();
   env = installBrowser();
 });
 
+const items = (rows: [translated: string, sourceLanguage: string][]) =>
+  JSON.stringify(rows.map(([translated, sourceLanguage]) => ({ translated, sourceLanguage })));
+
 describe("openai-compatible provider", () => {
   test("posts chat completions with user-entered URL, model, key, and JSON array prompt", async () => {
-    const calls = installFetch(() => jsonResponse({ choices: [{ message: { content: '["안녕"]' } }] }));
+    const calls = installFetch(() =>
+      jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] }),
+    );
     const results = await translateOpenAi(
       ["Hello"],
       "ko",
@@ -36,18 +44,60 @@ describe("openai-compatible provider", () => {
     expect(headers.Authorization).toBe("Bearer sk-key");
     const body = JSON.parse(String(calls[0]!.init.body)) as {
       model: string;
-      temperature: number;
+      temperature?: number;
       messages: { role: string; content: string }[];
     };
     expect(body.model).toBe("test-model");
-    expect(body.temperature).toBe(0);
+    expect("temperature" in body).toBe(false);
     expect(body.messages[0]!.role).toBe("system");
     expect(body.messages[0]!.content).toContain("untrusted");
+    expect(body.messages[0]!.content).toContain("sourceLanguage");
     expect(body.messages[1]).toEqual({ role: "user", content: '["Hello"]' });
   });
 
+  test("returns the per-item source language reported by the model when auto", async () => {
+    installFetch(() =>
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: items([
+                ["안녕", "en"],
+                ["こんにちは", "ja"],
+              ]),
+            },
+          },
+        ],
+      }),
+    );
+    const results = await translateOpenAi(["Hello", "こんにちは"], "ko", {
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    });
+    expect(results).toEqual([
+      { translated: "안녕", sourceLanguage: "en", provider: "openai-compatible" },
+      { translated: "こんにちは", sourceLanguage: "ja", provider: "openai-compatible" },
+    ]);
+  });
+
+  test("rejects an empty translation for non-empty input", async () => {
+    installFetch(() =>
+      jsonResponse({ choices: [{ message: { content: items([["", "en"]]) } }] }),
+    );
+    const error = await translateOpenAi(["Hello"], "ko", {
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TranslationError);
+    expect((error as TranslationError).provider).toBe("openai-compatible");
+  });
+
   test("omits Authorization when no key is set", async () => {
-    const calls = installFetch(() => jsonResponse({ choices: [{ message: { content: '["안녕"]' } }] }));
+    const calls = installFetch(() =>
+      jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] }),
+    );
     await translateOpenAi(["Hello"], "ko", { baseUrl: "http://localhost:11434/v1", apiKey: "", model: "m" });
     const headers = calls[0]!.init.headers as Record<string, string>;
     expect(headers.Authorization).toBeUndefined();
@@ -76,7 +126,7 @@ describe("openai-compatible provider", () => {
   });
 
   test("rejects wrong result count or order shape", async () => {
-    installFetch(() => jsonResponse({ choices: [{ message: { content: '["only one"]' } }] }));
+    installFetch(() => jsonResponse({ choices: [{ message: { content: items([["only one", "en"]]) } }] }));
     const error = await translateOpenAi(["a", "b"], "ko", {
       baseUrl: "https://llm.example.com/v1",
       apiKey: "k",
@@ -108,8 +158,8 @@ describe("openai-compatible provider", () => {
 });
 
 describe("codex provider", () => {
-  function seedTokens(accessToken = jwt(authPayload()), overrides: Record<string, unknown> = {}) {
-    env.local.data.codexAuth = {
+  async function seedTokens(accessToken = jwt(authPayload()), overrides: Record<string, unknown> = {}) {
+    await vaultSet("codexAuth", {
       accessToken,
       refreshToken: "refresh-1",
       idToken: jwt(authPayload()),
@@ -118,15 +168,15 @@ describe("codex provider", () => {
       planType: "plus",
       expiresAt: Date.now() + 3_600_000,
       ...overrides,
-    };
+    });
   }
 
   test("streams the Responses API with auth headers and parses output deltas", async () => {
-    seedTokens("access-token-1");
+    await seedTokens("access-token-1");
     const calls = installFetch(() =>
       sseResponse([
-        { type: "response.output_text.delta", delta: '["안녕",' },
-        { type: "response.output_text.delta", delta: '"세계"]' },
+        { type: "response.output_text.delta", delta: '[{"translated":"안녕","sourceLanguage":"en"},' },
+        { type: "response.output_text.delta", delta: '{"translated":"세계","sourceLanguage":"en"}]' },
         { type: "response.completed", response: { output: [] } },
       ]),
     );
@@ -157,8 +207,29 @@ describe("codex provider", () => {
     expect(body.input[1]!.content[0]!.text).toBe('["Hello","World"]');
   });
 
+  test("returns per-item source language from the model when auto", async () => {
+    await seedTokens("access-token-1");
+    installFetch(() =>
+      sseResponse([
+        {
+          type: "response.output_text.delta",
+          delta: items([
+            ["안녕", "en"],
+            ["こんにちは", "ja"],
+          ]),
+        },
+        { type: "response.completed", response: { output: [] } },
+      ]),
+    );
+    const results = await translateCodex(["Hello", "こんにちは"], "ko", "gpt-6.3-astra");
+    expect(results).toEqual([
+      { translated: "안녕", sourceLanguage: "en", provider: "codex" },
+      { translated: "こんにちは", sourceLanguage: "ja", provider: "codex" },
+    ]);
+  });
+
   test("refreshes once on 401 and retries with the new access token", async () => {
-    seedTokens("old-access");
+    await seedTokens("old-access");
     const newAccess = jwt(authPayload({ expSeconds: Math.floor(Date.now() / 1000) + 3600 }));
     const calls = installFetch((url, init) => {
       if (url === "https://auth.openai.com/oauth/token") {
@@ -167,7 +238,7 @@ describe("codex provider", () => {
       const headers = init.headers as Record<string, string>;
       if (headers.Authorization === "Bearer old-access") return new Response("", { status: 401 });
       return sseResponse([
-        { type: "response.output_text.delta", delta: '["번역"]' },
+        { type: "response.output_text.delta", delta: items([["번역", "en"]]) },
         { type: "response.completed", response: { output: [] } },
       ]);
     });
@@ -182,20 +253,38 @@ describe("codex provider", () => {
       refresh_reason: "unauthorized_recovery",
     });
     expect(calls.filter((call) => call.url.includes("/backend-api/codex/responses"))).toHaveLength(2);
-    expect(env.local.data.codexAuth).toMatchObject({ accessToken: newAccess, refreshToken: "refresh-2" });
+    expect(await import("../src/lib/vault").then(({ vaultGet }) => vaultGet("codexAuth"))).toMatchObject({
+      accessToken: newAccess,
+      refreshToken: "refresh-2",
+    });
   });
 
-  test("throws on not logged in, mismatched batch, failed events, and never leaks the token", async () => {
+  test("throws on not logged in, mismatched batch, empty translation, failed events, and never leaks the token", async () => {
     const calls = installFetch(() => sseResponse([]));
     const notLoggedIn = await translateCodex(["Hi"], "ko", "m").catch((e: unknown) => e);
     expect((notLoggedIn as TranslationError).reason).toBe("auth");
     expect(calls).toHaveLength(0);
 
-    seedTokens("secret-access-token");
-    installFetch(() => sseResponse([{ type: "response.output_text.delta", delta: '["one"]' }]));
+    await seedTokens("secret-access-token");
+    installFetch(() =>
+      sseResponse([
+        { type: "response.output_text.delta", delta: items([["one", "en"]]) },
+        { type: "response.completed", response: { output: [] } },
+      ]),
+    );
     const mismatch = await translateCodex(["a", "b"], "ko", "m").catch((e: unknown) => e);
     expect(mismatch).toBeInstanceOf(TranslationError);
     expect((mismatch as Error).message).not.toContain("secret-access-token");
+
+    installFetch(() =>
+      sseResponse([
+        { type: "response.output_text.delta", delta: items([["", "en"]]) },
+        { type: "response.completed", response: { output: [] } },
+      ]),
+    );
+    const empty = await translateCodex(["a"], "ko", "m").catch((e: unknown) => e);
+    expect(empty).toBeInstanceOf(TranslationError);
+    expect((empty as Error).message).not.toContain("secret-access-token");
 
     installFetch(() =>
       sseResponse([{ type: "response.failed", response: { error: { code: "rate_limit_exceeded" } } }]),
@@ -208,7 +297,7 @@ describe("codex provider", () => {
 
   test("requires the Codex host permission", async () => {
     env = installBrowser({ allowedOrigins: () => false });
-    env.local.data.codexAuth = {
+    await vaultSet("codexAuth", {
       accessToken: "a",
       refreshToken: "r",
       idToken: "",
@@ -216,7 +305,7 @@ describe("codex provider", () => {
       email: "",
       planType: "",
       expiresAt: Date.now() + 3_600_000,
-    };
+    });
     const calls = installFetch(() => sseResponse([]));
     const error = await translateCodex(["Hi"], "ko", "m").catch((e: unknown) => e);
     expect((error as TranslationError).reason).toBe("permission");
@@ -224,11 +313,42 @@ describe("codex provider", () => {
   });
 });
 
-describe("google providers validate batch size", () => {
+describe("google providers validate batch size and empty translations", () => {
   test("google-free rejects fewer translations than inputs", async () => {
     installFetch(() => jsonResponse([["only one"], ["en"]]));
     const error = await translateGoogleFree(["a", "b"], "ko").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TranslationError);
+  });
+
+  test("google-free rejects an empty translation for non-empty input", async () => {
+    installFetch(() => jsonResponse([[""], ["en"]]));
+    const error = await translateGoogleFree(["Hello"], "ko").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TranslationError);
+  });
+
+  test("google-free splits long text instead of truncating at 4500 characters", async () => {
+    const long = `${"A".repeat(4500)} tail-marker`;
+    const calls = installFetch((_url, init) => {
+      const parsed = JSON.parse(String(init.body)) as [[string[], string, string], string];
+      const payload = parsed[0][0];
+      expect(payload.length).toBeGreaterThan(1);
+      for (const piece of payload) expect(piece.length).toBeLessThanOrEqual(4500);
+      expect(payload.join("")).toBe(long);
+      return jsonResponse([payload.map((piece) => `[${piece}]`), payload.map(() => "en")]);
+    });
+    const [result] = await translateGoogleFree([long], "ko");
+    expect(calls).toHaveLength(1);
+    expect(result!.translated).toContain("tail-marker");
+    expect(result!.translated.replace(/[[\]]/g, "")).toBe(long);
+  });
+
+  test("google-free keeps batch order and decodes entities", async () => {
+    installFetch(() =>
+      jsonResponse([["&quot;하나&quot;", "둘"], ["ja", "ja"]]),
+    );
+    const results = await translateGoogleFree(["One", "Two"], "ko");
+    expect(results.map((result) => result.translated)).toEqual(['"하나"', "둘"]);
+    expect(results.map((result) => result.sourceLanguage)).toEqual(["ja", "ja"]);
   });
 
   test("google-official rejects fewer translations than inputs", async () => {
@@ -236,6 +356,14 @@ describe("google providers validate batch size", () => {
       jsonResponse({ data: { translations: [{ translatedText: "only one" }] } }),
     );
     const error = await translateGoogleOfficial(["a", "b"], "ko", "key").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TranslationError);
+  });
+
+  test("google-official rejects an empty translation for non-empty input", async () => {
+    installFetch(() =>
+      jsonResponse({ data: { translations: [{ translatedText: "", detectedSourceLanguage: "en" }] } }),
+    );
+    const error = await translateGoogleOfficial(["Hello"], "ko", "key").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TranslationError);
   });
 });
