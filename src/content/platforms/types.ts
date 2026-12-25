@@ -45,8 +45,11 @@ export interface Target {
 
 export interface PlatformAdapter {
   readonly id: SiteId;
-  /** `overlay` shows translations in a panel and leaves the page's DOM alone. */
-  readonly display?: "overlay";
+  /**
+   * For pages whose own text must stay the original. `overlay` lists translations in a
+   * panel outside the page, `below` puts each one in a block of its own under its text.
+   */
+  readonly display?: "overlay" | "below";
   matches(url: URL): boolean;
   /**
    * The element to observe for new content. Narrower than document.body when

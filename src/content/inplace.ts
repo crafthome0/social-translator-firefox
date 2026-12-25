@@ -507,6 +507,19 @@ export function captureText(body: HTMLElement, options: CaptureOptions = {}): Ca
   };
 }
 
+/** The block's whole text with translations substituted, so names and links stay in place. */
+export function readText(body: HTMLElement, translated: Map<Text, string>, ignore?: string): string {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let out = "";
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeName === "BR") out += "\n";
+    if (!isText(node)) continue;
+    if (isFormField(node) || (ignore && node.parentElement?.closest(ignore))) continue;
+    out += translated.get(node) ?? node.data;
+  }
+  return out.trim();
+}
+
 /** Whether a body still holds exactly these text nodes with this text. */
 export function sameText(
   body: HTMLElement,

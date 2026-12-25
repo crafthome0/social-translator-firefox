@@ -1,13 +1,13 @@
 import {
   BLOCK_MARK,
   captureText,
+  readText,
   sameText,
   TOGGLE_ICON,
   TOGGLE_LOOK,
   type CaptureOptions,
   type Replacement,
 } from "./inplace";
-import { isFormField, isText } from "./safety";
 
 /**
  * Everything shown outside the page's own HTML. It hangs off <html>, beside <body>,
@@ -160,6 +160,7 @@ function createLayer(): { host: HTMLElement; nav: HTMLElement; list: HTMLElement
 /** Same contract as `createReplacement`, but the page's own DOM is only read. */
 export function createOverlayReplacement(body: HTMLElement, options: CaptureOptions): Replacement {
   const capture = captureText(body, options);
+  let reverted = false;
   return {
     segments: capture.segments,
     body,
@@ -172,23 +173,11 @@ export function createOverlayReplacement(body: HTMLElement, options: CaptureOpti
       renderLayer();
     },
     isApplied: () => entries.has(body),
-    isStale: () => !body.isConnected || !sameText(body, options, capture.nodes, capture.originals),
+    isStale: () => reverted || !body.isConnected || !sameText(body, options, capture.nodes, capture.originals),
     revert() {
+      reverted = true;
       entries.delete(body);
       renderLayer();
     },
   };
-}
-
-/** The block's whole text with translations substituted, so names and links stay in place. */
-function readText(body: HTMLElement, translated: Map<Text, string>, ignore?: string): string {
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  let out = "";
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.nodeName === "BR") out += "\n";
-    if (!isText(node)) continue;
-    if (isFormField(node) || (ignore && node.parentElement?.closest(ignore))) continue;
-    out += translated.get(node) ?? node.data;
-  }
-  return out.trim();
 }

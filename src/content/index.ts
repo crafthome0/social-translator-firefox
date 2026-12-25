@@ -9,6 +9,7 @@ import {
   uninstallStyles,
   type Replacement,
 } from "./inplace";
+import { createBelowReplacement } from "./below";
 import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
 import { EDITOR_ATTRIBUTES, isBeingEdited, isEditable } from "./safety";
 import { dropWaiting, Dropped, forgetRequests, lookUp, translate, type Job, type Output } from "./translator";
@@ -184,7 +185,13 @@ function queueScan(): void {
   }, SCAN_DEBOUNCE_MS);
 }
 
-const observer = new MutationObserver(queueScan);
+const observer = new MutationObserver(() => {
+  // A block below a message the client has just taken away would be left standing there.
+  if (adapter.display === "below") {
+    for (const ref of live.keys()) if (ref.deref()?.body.isConnected === false) ref.deref()?.revert();
+  }
+  queueScan();
+});
 let observed: HTMLElement | null = null;
 
 function attach(): void {
@@ -244,8 +251,12 @@ interface Entry {
 function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet<HTMLElement> } = {}): void {
   // A single-page app can leave the part of the site that is supported.
   if (!isActive() || !adapter.matches(new URL(location.href))) return;
-  const overlay = adapter.display === "overlay";
-  if (overlay) renderLayer();
+  const { display } = adapter;
+  if (display === "overlay") renderLayer();
+  // Nothing below an edited message is right any more, even before anything is translated anew.
+  if (display === "below") {
+    for (const ref of live.keys()) if (ref.deref()?.isApplied() && ref.deref()?.isStale()) ref.deref()?.revert();
+  }
   if (showingOriginal || (settings.translateMode === "manual" && !pressed && !only)) return;
   watchInnerRoots();
   for (const ref of live.keys()) if (!ref.deref()) live.delete(ref);
@@ -261,7 +272,8 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   }
 
   // Every read comes before the first write, or each target would force a new layout.
-  const margin = overlay || pressed ? 0 : NEAR_MARGIN;
+  // Documents, mail and chats are private: only what is being read is sent.
+  const margin = display || pressed ? 0 : NEAR_MARGIN;
   const near = adapter
     .findTargets(root)
     .filter(
@@ -275,7 +287,7 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   const stale = outermost(near).filter(({ container, body }) => {
     const existing = replacements.get(container);
     // Never a block the user is still typing.
-    return (!existing || existing.isStale()) && !(overlay && isBeingEdited(body));
+    return (!existing || existing.isStale()) && !(display === "overlay" && isBeingEdited(body));
   });
 
   // What the reader sees is packed and sent before what is only nearby.
@@ -284,7 +296,7 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
 
   const posts = new Map<HTMLElement, Entry[]>();
   for (const target of ordered) {
-    const replacement = replace(target, overlay, pressed || only !== undefined);
+    const replacement = replace(target, pressed || only !== undefined);
     if (!replacement) continue;
     const post = target.post ?? target.toggleGroup ?? target.body;
     const entries = posts.get(post);
@@ -305,7 +317,7 @@ function outermost(targets: readonly Target[]): Target[] {
 }
 
 /** Sets up a target for translation, or returns null when there is nothing to send now. */
-function replace(target: Target, overlay: boolean, insist: boolean): Replacement | null {
+function replace(target: Target, insist: boolean): Replacement | null {
   const { container } = target;
   // Anything still translated goes back first, or our own text would be recorded
   // as the original of the rebuilt replacement.
@@ -315,8 +327,9 @@ function replace(target: Target, overlay: boolean, insist: boolean): Replacement
   // A stale entry means the post was expanded or React re-rendered it, so the
   // replacement is rebuilt against the current text nodes. Cached segments make
   // this free for the part that was already translated.
-  const replacement = overlay
-    ? createOverlayReplacement(target.body, target)
+  const replacement =
+    adapter.display === "overlay" ? createOverlayReplacement(target.body, target)
+    : adapter.display === "below" ? createBelowReplacement(target.body, target)
     : createReplacement(container, target.body, {
         toggle: target.toggleable === true,
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),

@@ -25,6 +25,8 @@ export interface Page {
   sent(): Promise<string[]>;
   /** The translations listed outside the page's HTML. */
   panel(): Promise<string[]>;
+  /** The translations standing below their messages, in page order. */
+  below(): Promise<string[]>;
   /** Titles of the page-wide buttons. */
   buttons(): Promise<string[]>;
   /** Presses one, then waits for the result. */
@@ -152,6 +154,8 @@ export async function openPage(
     run,
     sent: () => run("sentTexts"),
     panel: () => run(`${layerItems("li")}.map((item) => item.textContent)`),
+    below: () =>
+      run(`[...document.querySelectorAll("[data-social-translator-below]")].map((block) => block.shadowRoot.querySelector("p").textContent)`),
     buttons: () => run(`${layerItems("button")}.map((item) => item.textContent.replace("\u{1F310} ", ""))`),
     press: (title) =>
       run(`(async () => { ${layerItems("button")}.find((item) => item.textContent.includes("${title}")).click(); ${SETTLE} })()`),

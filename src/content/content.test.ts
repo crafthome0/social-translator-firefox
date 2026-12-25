@@ -29,6 +29,9 @@ const RICH = `<a class="mention" href="/u/1">@某人</a><img class="emoji" alt="
 const inPageButton = (id: string) => id === "discord" || id === "x";
 const overlaid = (url: string) =>
   SITE_ADAPTERS.find((site) => site.matches(new URL(url)))?.display === "overlay";
+/** Telegram gets a block of ours below each message, and nothing else. */
+const hasBlocks = (url: string) => SITE_ADAPTERS.find((site) => site.matches(new URL(url)))?.display === "below";
+const OUR_BLOCK = /^added (DIV<div data-social-translator-below|STYLE<style>|P<p |#text)/;
 /** Structural changes to the page, other than that button. */
 const structure = async () =>
   (await page.run<string[]>("changes()")).filter((change) => !/^added (BUTTON<button [^>]*data-social-translator-toggle|#text)/.test(change));
@@ -55,8 +58,12 @@ describe("fixed HTML per site", () => {
 
       // Translated: the same nodes in the same places, only text and our marks differ.
       if (overlaid(url)) expect(await page.run<string[]>(`changes("text")`)).toEqual([]);
-      else expect(await structure()).toEqual([]);
-      expect(await page.run<string[]>(`readTree().filter(({ node }) => node.nodeType === 3 && node.data.includes("某人")).map(({ text }) => text)`)).toEqual(["@某人"]);
+      else if (hasBlocks(url)) {
+        expect((await page.run<string[]>("changes()")).filter((change) => !OUR_BLOCK.test(change))).toEqual([]);
+        // Not one of the page's own nodes moved or reads differently.
+        expect(await page.run<boolean>(`((now) => initialTree.every(({ node, parent, text }) => { const entry = now.find((each) => each.node === node); return entry?.parent === parent && entry.text === text; }))(readTree())`)).toBe(true);
+      } else expect(await structure()).toEqual([]);
+      expect(await page.run<string[]>(`readTree().filter(({ node }) => node.nodeType === 3 && node.data.includes("某人") && !node.getRootNode().host?.hasAttribute("data-social-translator-below")).map(({ text }) => text)`)).toEqual(["@某人"]);
       const links = await page.run<number>(`(() => {
         const inside = initialTree.map(({ node }) => node).filter((node) => node.matches?.(".mention, .emoji, .link, b, i"));
         inside.forEach((node) => node.click());

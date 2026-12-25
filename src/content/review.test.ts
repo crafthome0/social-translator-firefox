@@ -228,7 +228,7 @@ describe("private text", () => {
     const sent = (await page.sent()).join("|");
     for (const part of never) expect(sent).not.toContain(part);
     // Still there for the reader, who sees it in the panel.
-    const shown = (await page.panel()).join("|");
+    const shown = (await page.below()).join("|");
     if (shown) for (const part of never) expect(shown).toContain(part);
     return sent;
   };
@@ -687,6 +687,189 @@ test("Yahoo Search keeps the query and its field as they are", async () => {
   await page.run(`document.querySelector("input").value = "書きかけの検索", document.body.append(document.createElement("i"))`);
   await settle();
   expect((await page.sent()).join()).not.toMatch(/東京 観光|書きかけ/);
+});
+
+describe("Telegram's translations stand below their messages", () => {
+  const A = "https://web.telegram.org/a/#1";
+  const K = "https://web.telegram.org/k/#@1";
+  /** One message as each client builds it, with its own time inside the text and its reactions after. */
+  const clients = {
+    a: {
+      url: A,
+      selector: ".text-content",
+      item: (id: number, words: string) =>
+        `<div id="message-${id}" class="Message"><div class="message-content-wrapper"><div class="message-content"><div class="content-inner"><div class="text-content clearfix with-meta" style="padding:0 7px">${words}<span class="MessageMeta"><span class="message-time">12:30</span></span></div></div></div></div></div>`,
+      list: (items: string) => `<div class="MessageList custom-scroll" id="list" style="height:400px;overflow-y:scroll"><div class="messages-container">${items}</div></div>
+        <div class="Composer"><div id="editable-message-text" class="form-control" contenteditable="true" role="textbox">Черновик ответа</div></div>`,
+    },
+    k: {
+      url: K,
+      selector: ".message",
+      item: (id: number, words: string) =>
+        `<div data-mid="${id}" class="bubble is-in"><div class="bubble-content-wrapper"><div class="bubble-content"><div class="message spoilers-container" dir="auto" style="padding:6px 8px 6px 9px">${words}<span class="time"><div class="time-inner">12:30</div></span></div><div class="bubble-tail"></div></div></div></div>`,
+      list: (items: string) => `<div class="bubbles"><div class="scrollable scrollable-y" id="list" style="height:400px;overflow-y:scroll"><div class="bubbles-inner">${items}</div></div></div>
+        <div class="input-message-container"><div class="input-message-input" contenteditable="true">Черновик ответа</div></div>`,
+    },
+  };
+
+  for (const [name, { url, selector, item, list }] of Object.entries(clients)) {
+    const chat = (count: number) => list(Array.from({ length: count }, (_, index) => item(index, `Сообщение номер ${index}`)).join(""));
+    const body = (index: number) => `document.querySelectorAll("${selector}")[${index}]`;
+
+    test(`/${name}: right after the text, which stays the original`, async () => {
+      page = await openPage(url, list(item(1, `Привет <a href="/u">@somebody</a><br>как дела`)));
+      expect(await page.panel()).toEqual([]);
+      expect(await page.below()).toEqual(["번역:Привет @somebody\n번역:как дела"]);
+      expect(await page.run<boolean>(`${body(0)}.nextElementSibling.matches("[data-social-translator-below]")`)).toBe(true);
+      expect(await text(selector)).toBe("Привет @somebodyкак дела12:30");
+    });
+
+    test(`/${name}: it looks like a translation elsewhere, in line with the message`, async () => {
+      page = await openPage(url, chat(1));
+      const [mark, left, own] = await page.run<[string, number, number]>(`(() => {
+        const p = document.querySelector("[data-social-translator-below]").shadowRoot.querySelector("p");
+        const style = getComputedStyle(p);
+        const range = document.createRange(); range.selectNodeContents(${body(0)}.firstChild);
+        return [style.borderInlineStartWidth + " " + style.paddingInlineStart, p.getBoundingClientRect().left, range.getBoundingClientRect().left];
+      })()`);
+      expect(mark).toBe("2px 7px");
+      expect(Math.abs(left - own)).toBeLessThanOrEqual(1);
+    });
+
+    test(`/${name}: selecting and copying the chat takes only the original`, async () => {
+      page = await openPage(url, chat(3));
+      expect(await page.below()).toHaveLength(3);
+      const copied = await page.run<string>(`(() => { getSelection().selectAllChildren(list); return getSelection().toString() + list.textContent + list.innerText + list.innerHTML; })()`);
+      expect(copied).toContain("Сообщение номер 1");
+      expect(copied).not.toContain("번역:");
+    });
+
+    test(`/${name}: the message box is neither read nor changed`, async () => {
+      page = await openPage(url, chat(2));
+      expect((await page.sent()).join()).not.toContain("Черновик");
+      expect(await page.run<string>(`document.querySelector("[contenteditable]").outerHTML`)).toBe(
+        await page.run<string>(`initialTree.find(({ node }) => node.matches?.("[contenteditable]")).node.outerHTML`),
+      );
+      expect(await page.run<number>(`document.querySelectorAll("[contenteditable] [data-social-translator-below], [contenteditable] + [data-social-translator-below]").length`)).toBe(0);
+    });
+
+    test(`/${name}: an edited message gets one new translation`, async () => {
+      page = await openPage(url, chat(2));
+      // Edited in its place, and with its text element replaced, which leaves our block behind.
+      await page.run(`${body(0)}.firstChild.data = "Исправленный текст"`);
+      await wait(900);
+      expect(await page.below()).toEqual(["번역:Исправленный текст", "번역:Сообщение номер 1"]);
+      await page.run(`(() => { const fresh = ${body(1)}.cloneNode(true); fresh.firstChild.data = "Другой текст"; ${body(1)}.replaceWith(fresh); })()`);
+      await wait(900);
+      expect(await page.below()).toEqual(["번역:Исправленный текст", "번역:Другой текст"]);
+    });
+
+    test(`/${name}: a deleted text takes its translation along at once`, async () => {
+      page = await openPage(url, chat(3));
+      expect(await page.run<number>(`(async () => { ${body(1)}.remove(); await null; return document.querySelectorAll("[data-social-translator-below]").length; })()`)).toBe(2);
+      await page.run(`${body(0)}.closest(".Message, .bubble").remove()`);
+      await settle();
+      expect(await page.below()).toEqual(["번역:Сообщение номер 2"]);
+    });
+
+    test(`/${name}: messages leaving and returning with the scroll never carry two`, async () => {
+      page = await openPage(url, chat(3));
+      await page.run(`(async () => {
+        const items = [...document.querySelectorAll(".Message, .bubble")]; const parent = items[0].parentNode;
+        for (let round = 0; round < 3; round += 1) {
+          items.forEach((item) => item.remove()); await new Promise((done) => setTimeout(done, 60));
+          parent.append(...items); await new Promise((done) => setTimeout(done, 350));
+        }
+      })()`);
+      expect(await page.below()).toEqual([0, 1, 2].map((index) => `번역:Сообщение номер ${index}`));
+      expect((await page.sent()).length).toBe(3);
+    });
+
+    test(`/${name}: something the client puts after the text does not come between`, async () => {
+      page = await openPage(url, chat(1));
+      await page.run(`${body(0)}.after(Object.assign(document.createElement("div"), { className: "Reactions" }))`);
+      await wait(900);
+      expect(await page.below()).toHaveLength(1);
+      expect(await page.run<boolean>(`${body(0)}.nextElementSibling.matches("[data-social-translator-below]")`)).toBe(true);
+    });
+
+    test(`/${name}: a chat read at its end stays at its end`, async () => {
+      page = await openPage(url, "");
+      await page.run(`(async () => { document.body.setHTMLUnsafe(${JSON.stringify(chat(40))}); list.scrollTop = 1e6; ${SETTLE} })()`);
+      expect((await page.below()).length).toBeGreaterThan(3);
+      const fromEnd = `list.scrollHeight - list.clientHeight - list.scrollTop`;
+      expect(await page.run<number>(fromEnd)).toBeLessThanOrEqual(1);
+      await change({ enabled: false });
+      expect(await page.run<number>(fromEnd)).toBeLessThanOrEqual(1);
+    });
+
+    test(`/${name}: read further up, the first message on screen does not move`, async () => {
+      page = await openPage(url, "");
+      const moved = await page.run<number>(`(async () => {
+        document.body.setHTMLUnsafe(${JSON.stringify(chat(80))});
+        list.scrollTop = 500;
+        const first = [...document.querySelectorAll("${selector}")].find((el) => el.getBoundingClientRect().top >= list.getBoundingClientRect().top);
+        const before = first.getBoundingClientRect().top;
+        ${SETTLE}
+        return Math.abs(first.getBoundingClientRect().top - before);
+      })()`);
+      expect((await page.below()).length).toBeGreaterThan(3);
+      // One line may appear under the message cut off by the top edge.
+      expect(moved).toBeLessThanOrEqual(30);
+    });
+
+    test(`/${name}: scrolling up, what was being read stays where it is`, async () => {
+      page = await openPage(url, "");
+      const moved = await page.run<number[]>(`(async () => {
+        document.body.setHTMLUnsafe(${JSON.stringify(chat(80))});
+        list.scrollTop = 1e6; ${SETTLE}
+        const top = (el) => el.getBoundingClientRect().top;
+        const moves = [];
+        for (let step = 0; step < 4; step += 1) {
+          // Older messages come in above, and get their translations while this one is in view.
+          const reading = [...document.querySelectorAll("${selector}")].find((el) => top(el) > top(list) + 40);
+          list.scrollTop -= 150;
+          const before = top(reading);
+          ${SETTLE}
+          moves.push(Math.round(Math.abs(top(reading) - before)));
+        }
+        return moves;
+      })()`);
+      expect((await page.below()).length).toBeGreaterThan(10);
+      expect(Math.max(...moved)).toBeLessThanOrEqual(1);
+    });
+
+    test(`/${name}: gone without a trace by every way out`, async () => {
+      page = await openPage(url, chat(3));
+      await page.press("원문 보기");
+      expect(await leftovers()).toEqual([]);
+      await page.press("번역 보기");
+      expect(await page.below()).toHaveLength(3);
+      await change({ kinds: { posts: false } });
+      expect(await leftovers()).toEqual([]);
+      await change({ kinds: { posts: true } });
+      expect(await page.below()).toHaveLength(3);
+      await change({ enabled: false });
+      expect(await leftovers()).toEqual([]);
+    });
+  }
+
+  test("a message whose text has become an editor gets none", async () => {
+    const { url, list, item } = clients.a;
+    page = await openPage(url, list(item(1, "Привет как дела")), { replyDelay: 600 });
+    await page.run(`document.querySelector(".text-content").contentEditable = "true"`);
+    await wait(900);
+    expect(await page.below()).toEqual([]);
+  });
+});
+
+test("the panel comes back when a kind of text is turned on again", async () => {
+  page = await openPage("https://app.notion.com/p/1", `<div data-content-editable-leaf="true">第一段文字</div>`);
+  expect(await page.panel()).toEqual(["번역:第一段文字"]);
+  await change({ kinds: { posts: false } });
+  expect(await page.panel()).toEqual([]);
+  await change({ kinds: { posts: true } });
+  expect(await page.panel()).toEqual(["번역:第一段文字"]);
 });
 
 test("the panel does not blink when an editable document changes its attributes", async () => {
