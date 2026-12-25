@@ -6,7 +6,7 @@
     <style>
       :root { color-scheme: light dark; }
       body {
-        width: 320px;
+        width: 300px;
         margin: 0;
         padding: 14px;
         font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -17,11 +17,10 @@
       fieldset { margin: 0 0 12px; padding: 8px 10px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 6px; }
       legend { padding: 0 4px; opacity: 0.7; }
       button { width: 100%; padding: 7px; margin-bottom: 6px; cursor: pointer; }
-      button.small { width: auto; margin: 0; padding: 4px 8px; }
       #status { margin-top: 10px; font-size: 12px; opacity: 0.75; white-space: pre-wrap; }
-      [hidden] { display: none !important; }
+      #google-key-row[hidden] { display: none; }
       .hint { margin: -4px 0 10px; font-size: 11px; opacity: 0.6; }
-      .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+      #source-list[hidden] { display: none; }
       #source-list label { margin-bottom: 6px; }
       #source-list select { flex: 0 0 108px; }
       #site-list label { margin-bottom: 6px; }
@@ -60,24 +59,18 @@
       <label><span>기본 URL</span><input id="openai-base-url" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" /></label>
       <label><span>API 키</span><input id="openai-api-key" type="password" autocomplete="off" /></label>
       <label><span>모델</span><input id="openai-model" type="text" placeholder="gpt-4o-mini" autocomplete="off" /></label>
-      <div class="row">
-        <span id="openai-permission"></span>
-        <button id="openai-grant" type="button" class="small">주소 접근 허용</button>
-      </div>
+      <p id="openai-permission" class="hint"></p>
+      <button id="openai-grant" type="button">주소 접근 허용</button>
       <p class="hint">http:// 주소는 API 키가 암호화되지 않은 채 전송됩니다.</p>
     </fieldset>
 
     <fieldset id="codex-settings" data-provider="codex">
       <legend>ChatGPT Codex</legend>
       <label><span>모델</span><input id="codex-model" type="text" autocomplete="off" /></label>
-      <div class="row">
-        <span id="codex-status">로그인 안 됨</span>
-        <span>
-          <button id="codex-login" type="button" class="small">로그인</button>
-          <button id="codex-logout" type="button" class="small" hidden>로그아웃</button>
-        </span>
-      </div>
+      <p id="codex-status" class="hint">로그인 안 됨</p>
       <p id="codex-pending" class="hint" hidden></p>
+      <button id="codex-login" type="button">로그인</button>
+      <button id="codex-logout" type="button" hidden>로그아웃</button>
       <button id="codex-open" type="button" hidden>인증 페이지 열기</button>
     </fieldset>
 
