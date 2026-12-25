@@ -278,13 +278,6 @@ export const FIXTURES: Fixture[] = [
     sent: ["Счёт за декабрь", "Добрый день, коллеги"],
   },
   {
-    id: "kook",
-    url: "https://www.kookapp.cn/app/channels/1/2",
-    evidence: "source",
-    html: `<div class="message-right"><div class="message-content">今晚一起玩吗</div></div><div class="markdown-preview">服务器公告更新</div>`,
-    sent: ["今晚一起玩吗", "服务器公告更新"],
-  },
-  {
     id: "telegram",
     url: "https://web.telegram.org/a/#1",
     evidence: "source",

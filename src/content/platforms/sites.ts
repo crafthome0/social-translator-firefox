@@ -224,13 +224,6 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     rules: [{ kind: "post", selector: ".thread-subject, .letter-body, .letter__body" }],
   }),
   defineSite({
-    id: "kook",
-    hosts: ["www.kookapp.cn"],
-    // Source: the public bundle. Quotes and edits there are built from message data,
-    // not from the page, and the composer is a Slate editor.
-    rules: [{ kind: "post", selector: ".message-content, .markdown-preview" }],
-  }),
-  defineSite({
     id: "telegram",
     hosts: ["web.telegram.org"],
     isChat: true,
