@@ -76,6 +76,12 @@ const LOGOS: Record<SiteId, string> = {
   tencentdocs: "logos/tencentdocs.ico",
   // https://www.notion.com/front-static/shared/logos/block-sticker-v3.svg
   notion: "logos/notion.svg",
+  // https://www.nicovideo.jp/favicon.ico
+  niconico: "logos/niconico.ico",
+  // https://www.yahoo.co.jp/favicon.ico
+  yahoojapan: "logos/yahoojapan.ico",
+  // https://www.zhihu.com/favicon.ico
+  zhihu: "logos/zhihu.ico",
 };
 
 function el<T extends HTMLElement>(id: string): T {

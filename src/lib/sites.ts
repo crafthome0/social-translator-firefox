@@ -22,7 +22,10 @@ export type SiteId =
   | "mailru"
   | "vk"
   | "tencentdocs"
-  | "notion";
+  | "notion"
+  | "niconico"
+  | "yahoojapan"
+  | "zhihu";
 
 export interface SiteInfo {
   id: SiteId;
@@ -111,6 +114,30 @@ export const SITES: readonly SiteInfo[] = [
     id: "notion",
     label: "Notion",
     matches: ["https://www.notion.so/*", "https://notion.so/*", "https://app.notion.com/*", "https://*.notion.site/*"],
+    defaultEnabled: true,
+  },
+  {
+    id: "niconico",
+    label: "Niconico",
+    matches: ["https://www.nicovideo.jp/*", "https://nicovideo.jp/*", "https://live.nicovideo.jp/*"],
+    defaultEnabled: true,
+  },
+  {
+    id: "yahoojapan",
+    label: "Yahoo Japan",
+    matches: [
+      "https://www.yahoo.co.jp/*",
+      "https://yahoo.co.jp/*",
+      "https://news.yahoo.co.jp/*",
+      "https://chiebukuro.yahoo.co.jp/*",
+      "https://mail.yahoo.co.jp/*",
+    ],
+    defaultEnabled: true,
+  },
+  {
+    id: "zhihu",
+    label: "Zhihu",
+    matches: ["https://www.zhihu.com/*", "https://zhihu.com/*", "https://zhuanlan.zhihu.com/*"],
     defaultEnabled: true,
   },
 ];
