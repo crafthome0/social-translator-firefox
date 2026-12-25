@@ -190,7 +190,12 @@ function isTranslationErrorInfo(value: unknown): value is TranslationErrorInfo {
   return record.baseUrl === undefined || typeof record.baseUrl === "string";
 }
 
-const MAX_CONCURRENT_TRANSLATIONS = 2;
+const MAX_CONCURRENT_TRANSLATIONS: Record<ProviderId, number> = {
+  "google-free": 2,
+  "google-official": 2,
+  "openai-compatible": 6,
+  codex: 6,
+};
 
 interface TranslationSlots {
   active: number;
@@ -210,7 +215,7 @@ function slotsFor(provider: ProviderId): TranslationSlots {
 
 function acquireTranslationSlot(provider: ProviderId): Promise<void> {
   const slots = slotsFor(provider);
-  if (slots.active < MAX_CONCURRENT_TRANSLATIONS) {
+  if (slots.active < MAX_CONCURRENT_TRANSLATIONS[provider]) {
     slots.active += 1;
     return Promise.resolve();
   }

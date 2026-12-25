@@ -81,6 +81,47 @@ describe("openai-compatible provider", () => {
     ]);
   });
 
+  test("keeps a multi-text batch in order and rejects mismatched or empty items", async () => {
+    const calls = installFetch(() =>
+      jsonResponse({
+        choices: [{ message: { content: items([["하나", "en"], ["둘", "ja"], ["셋", "zh"]]) } }],
+      }),
+    );
+    const results = await translateOpenAi(["One", "Two", "Three"], "ko", {
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    });
+    expect(results).toEqual([
+      { translated: "하나", sourceLanguage: "en", provider: "openai-compatible" },
+      { translated: "둘", sourceLanguage: "ja", provider: "openai-compatible" },
+      { translated: "셋", sourceLanguage: "zh", provider: "openai-compatible" },
+    ]);
+    const body = JSON.parse(String(calls[0]!.init.body)) as { messages: { content: string }[] };
+    expect(body.messages[0]!.content).toContain("same length and order");
+    expect(JSON.parse(body.messages[1]!.content)).toEqual(["One", "Two", "Three"]);
+
+    installFetch(() =>
+      jsonResponse({ choices: [{ message: { content: items([["하나", "en"], ["둘", "ja"]]) } }] }),
+    );
+    const mismatch = await translateOpenAi(["One", "Two", "Three"], "ko", {
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    }).catch((error: unknown) => error);
+    expect(mismatch).toBeInstanceOf(TranslationError);
+
+    installFetch(() =>
+      jsonResponse({ choices: [{ message: { content: items([["하나", "en"], ["", "ja"]]) } }] }),
+    );
+    const empty = await translateOpenAi(["One", "Two"], "ko", {
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "k",
+      model: "m",
+    }).catch((error: unknown) => error);
+    expect(empty).toBeInstanceOf(TranslationError);
+  });
+
   test("accepts a string-only response and reports und", async () => {
     installFetch(() => jsonResponse({ choices: [{ message: { content: '["안녕"]' } }] }));
     const results = await translateOpenAi(["Hello"], "ko", {
