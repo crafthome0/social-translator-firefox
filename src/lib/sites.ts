@@ -125,13 +125,7 @@ export const SITES: readonly SiteInfo[] = [
   {
     id: "yahoojapan",
     label: "Yahoo Japan",
-    matches: [
-      "https://www.yahoo.co.jp/*",
-      "https://yahoo.co.jp/*",
-      "https://news.yahoo.co.jp/*",
-      "https://chiebukuro.yahoo.co.jp/*",
-      "https://mail.yahoo.co.jp/*",
-    ],
+    matches: ["https://news.yahoo.co.jp/*", "https://search.yahoo.co.jp/*"],
     defaultEnabled: true,
   },
   {
