@@ -110,11 +110,27 @@ export async function loadSettings(): Promise<Settings> {
   return merge(stored[KEY]);
 }
 
-export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
-  const current = await loadSettings();
-  const next = merge({ ...current, ...patch });
-  await ext().storage.sync.set({ [KEY]: next });
-  return next;
+export type SettingsPatch = Partial<Settings> | ((current: Settings) => Partial<Settings>);
+
+let saveQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Saves are serialized: a read-modify-write that overlaps another save would
+ * otherwise write back a stale snapshot and drop the other change.
+ */
+export function saveSettings(patch: SettingsPatch): Promise<Settings> {
+  const run = saveQueue.then(async () => {
+    const current = await loadSettings();
+    const resolved = typeof patch === "function" ? patch(current) : patch;
+    const next = merge({ ...current, ...resolved });
+    await ext().storage.sync.set({ [KEY]: next });
+    return next;
+  });
+  saveQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
 }
 
 export function onSettingsChanged(listener: (settings: Settings) => void): void {

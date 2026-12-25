@@ -15,7 +15,7 @@ import type { LanguageTag } from "./translate/types";
  * stall the content script.
  */
 
-const KEY = "translations";
+export const CACHE_STORAGE_KEY = "translations";
 const WRITE_DEBOUNCE_MS = 1500;
 /** Bounded so a long browsing session cannot grow storage without limit. */
 const MAX_ENTRIES = 4000;
@@ -57,8 +57,8 @@ function cacheKey(text: string, targetLanguage: LanguageTag, provider: string): 
 
 async function load(): Promise<Store> {
   if (memory) return memory;
-  loading ??= ext().storage.local.get(KEY).then((stored) => {
-    const value: unknown = stored[KEY];
+  loading ??= ext().storage.local.get(CACHE_STORAGE_KEY).then((stored) => {
+    const value: unknown = stored[CACHE_STORAGE_KEY];
     memory = isStore(value) ? value : {};
     return memory;
   });
@@ -116,13 +116,30 @@ export async function clearCache(): Promise<void> {
   dirty = false;
   memory = {};
   loading = null;
-  await ext().storage.local.remove(KEY);
+  await ext().storage.local.remove(CACHE_STORAGE_KEY);
+}
+
+/**
+ * Contract with content scripts: when the cache key is removed from storage
+ * (the popup's "clear all"), drop this context's in-memory copy too so it cannot
+ * flush the cleared entries back. A live flush timer is cancelled first.
+ */
+export function onCacheCleared(listener: () => void): void {
+  ext().storage.onChanged.addListener((changes: Record<string, { newValue?: unknown }>, area: string) => {
+    if (area !== "local" || !(CACHE_STORAGE_KEY in changes)) return;
+    if (changes[CACHE_STORAGE_KEY]?.newValue !== undefined) return;
+    clearTimeout(flushTimer);
+    dirty = false;
+    memory = {};
+    loading = null;
+    listener();
+  });
 }
 
 /** Current cache occupancy, for the settings UI. */
 export async function readCacheStats(): Promise<CacheStats> {
-  const stored = await ext().storage.local.get(KEY);
-  const value: unknown = stored[KEY];
+  const stored = await ext().storage.local.get(CACHE_STORAGE_KEY);
+  const value: unknown = stored[CACHE_STORAGE_KEY];
   const store: Store = isStore(value) ? value : {};
   const entries = Object.entries(store);
   let oldestAt: number | null = null;
@@ -145,7 +162,7 @@ export async function pruneCache(): Promise<number> {
   const before = Object.keys(store).length;
   const next = evict(store);
   dirty = false;
-  await ext().storage.local.set({ [KEY]: next });
+  await ext().storage.local.set({ [CACHE_STORAGE_KEY]: next });
   return before - Object.keys(next).length;
 }
 
@@ -160,7 +177,7 @@ async function flush(): Promise<void> {
   const store = memory;
   if (!store || !dirty) return;
   dirty = false;
-  await ext().storage.local.set({ [KEY]: evict(store) });
+  await ext().storage.local.set({ [CACHE_STORAGE_KEY]: evict(store) });
 }
 
 /**
