@@ -653,8 +653,10 @@ describe("Telegraph, where the article being read is the editor itself", () => {
       if (translateMode === "manual") await page.press("번역 보기");
       await page.run(`document.querySelector(".ql-editor p").textContent = "草稿第二稿", window.draft = document.body.innerHTML`);
       await wait(900);
-      expect(await page.sent()).toEqual([]);
+      // The button is the site's own; it stands outside the editor, which alone is saved.
+      expect(await page.sent()).toEqual(["Publish"]);
       expect(await page.run<boolean>("document.body.innerHTML === draft")).toBe(true);
+      expect(await text(".ql-editor")).toMatch(/^草稿标题\s+作者名字草稿第二稿$/);
     });
   }
 

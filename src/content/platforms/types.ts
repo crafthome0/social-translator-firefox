@@ -4,7 +4,7 @@ import type { SiteId } from "../../lib/sites";
 export const PROCESSED_ATTR = "data-social-translator";
 
 /** What kind of content a target holds, for skip rules and log output. */
-export type TargetKind = "post" | "bio" | "name" | "channel" | "hashtag";
+export type TargetKind = "post" | "bio" | "name" | "channel" | "hashtag" | "menu";
 
 export interface Target {
   readonly kind: TargetKind;
@@ -56,6 +56,10 @@ export interface PlatformAdapter {
    */
   observeRoot(): HTMLElement | null;
   findTargets(root: ParentNode): Target[];
+  /** Its sidebar lists conversations or documents, so only real controls there are labels. */
+  readonly privateSidebar?: boolean;
+  /** Parts of the site that describe the user, where not even labels are read. */
+  isPrivate?(el: HTMLElement): boolean;
   /** Shadow roots and frames holding content, which the page's own observers do not cover. */
   innerRoots?(): (ShadowRoot | Document)[];
 }

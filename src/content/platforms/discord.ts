@@ -1,3 +1,4 @@
+import { isPrivateDialog } from "../safety";
 import { queryFirstMatching, type PlatformAdapter, type Target } from "./types";
 
 /**
@@ -126,6 +127,8 @@ const EMBED_SELECTORS = [
 
 export const discordAdapter: PlatformAdapter = {
   id: "discord",
+  privateSidebar: true,
+  isPrivate: isPrivateScreen,
 
   matches(url) {
     return url.hostname === "discord.com" && url.pathname.startsWith("/channels/");
@@ -189,18 +192,12 @@ const PRIVATE_SCREEN_SELECTOR = [
   ),
   '[aria-label*="settings" i]',
 ].join(",");
-const PRIVATE_FIELD_SELECTOR =
-  'input[type="password"], input[type="email"], input[type="tel"], input[autocomplete="one-time-code"], input[autocomplete^="cc-"]';
-const PRIVATE_HEADING =
-  /backup codes?|two-factor|authenticat|authoriz|password|billing|payment|백업 ?코드|2단계|인증|승인|비밀번호|결제|备用码|两步|双重|授权|密码|付款|バックアップコード|二要素|認証|パスワード|支払|резервн|двухфактор|авториз|парол|оплат/i;
 
 function isPrivateScreen(el: HTMLElement): boolean {
-  if (el.closest(PRIVATE_SCREEN_SELECTOR)) return true;
-  const dialog = el.closest('[role="dialog"], [class*="modal" i]');
-  if (!dialog) return false;
   return (
-    dialog.querySelector(`${PRIVATE_FIELD_SELECTOR}, ${PRIVATE_SCREEN_SELECTOR}`) !== null ||
-    [...dialog.querySelectorAll("h1, h2")].some((heading) => PRIVATE_HEADING.test(heading.textContent ?? ""))
+    el.closest(PRIVATE_SCREEN_SELECTOR) !== null ||
+    isPrivateDialog(el) ||
+    !!el.closest('[role="dialog"], [class*="modal" i]')?.querySelector(PRIVATE_SCREEN_SELECTOR)
   );
 }
 

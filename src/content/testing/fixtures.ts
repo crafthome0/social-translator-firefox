@@ -14,7 +14,7 @@ export interface Fixture {
   url: string;
   evidence: "seen" | "source" | "skeleton" | "earlier" | "guess";
   html: string;
-  /** Every text that must be sent for translation, in any order. */
+  /** Every text that must be sent for translation, in any order; the site's own buttons and links come last. */
   sent: string[];
 }
 
@@ -102,7 +102,7 @@ export const FIXTURES: Fixture[] = [
       <div class="item1"><div class="item1in"><div class="con1"><div class="text"><a href="/u/1002" usercard="1002">测试用户丁</a><span class="_colon_1dfdo_35">:</span><span>这条评论，是编写的示例</span></div>
         <div class="info"><div>26-01-02 03:04 <span>某地</span></div></div></div></div></div>
       <div class="item2"><div class="con2"><div class="text"><a href="/u/1003" usercard="1003">测试用户戊</a><span class="_colon_1dfdo_35">:</span><span><a href="/n/x">@测试用户己</a> 回复的示例…</span></div></div></div>`,
-    sent: ["各位读者、测试人员：", "示例主办方通知 ...", "这条评论，是编写的示例", "回复的示例…"],
+    sent: ["各位读者、测试人员：", "示例主办方通知 ...", "这条评论，是编写的示例", "回复的示例…", "Translate content"],
   },
   {
     id: "weibo",
@@ -137,7 +137,7 @@ export const FIXTURES: Fixture[] = [
         <div class="thread-content"><div class="tb-richtext"><span class="text">示例提问的正文</span></div></div></div></a><div class="action-bar-container"><span class="action-number">分享</span></div></div></div>
       <div class="frs-sidebar"><p class="intro-title">示例吧的简介</p><div class="forum-intro"><div class="expand-btn"><span>...<span class="btn-text">展开</span></span></div><span class="intro-content"><span>示例吧的详细介绍</span></span></div>
         <div class="owner-list"><a class="forum-card-wrapper"><div class="forum-name">测试吧主癸</div></a></div><p class="rule-content">第一条示例规定</p></div>`,
-    sent: ["左边示例", "置顶", "示例活动现在开始", "编写的活动说明", "求助", "示例提问的标题", "示例提问的正文", "示例吧的简介", "示例吧的详细介绍", "第一条示例规定"],
+    sent: ["左边示例", "置顶", "示例活动现在开始", "编写的活动说明", "求助", "示例提问的标题", "示例提问的正文", "示例吧的简介", "示例吧的详细介绍", "第一条示例规定", "展开"],
   },
   {
     id: "tieba",
@@ -184,14 +184,14 @@ export const FIXTURES: Fixture[] = [
     html: `<div data-name="stage"><div data-name="comment"><canvas></canvas></div></div>
       <div><h1 class="fs_xl fw_bold">架空の動画 -テスト用-</h1><div><time>2026/1/2</time><span>1,234</span></div></div>
       <div><a data-anchor="1" data-anchor-area="tags" data-anchor-href="/tag/x" href="/tag/x"><span>テスト用のタグ</span></a></div>
-      <section><header><div aria-label="動画の詳細情報 を開閉する"><h1 class="fw_bold lc_1">動画の詳細情報</h1></div></header>
+      <section><header><div aria-label="詳細を開閉する"><h1 class="fw_bold lc_1">動画の詳細情報</h1></div></header>
         <div data-decoration-video-id="sm1000001"><div class="Pressable cursor_default"><p class="lh_l">架空の動画の説明文です</p></div><dl><dt>投稿日時</dt></dl></div></section>
       <div class="pos_relative"><div data-index="0" style="transform: translateY(0px)"><div class="Pressable cursor_pointer"><div><p class="lc_3" tabindex="0">これは架空の15番目のコメント</p><p><span>00:00</span></p></div>
         <span><button aria-label="ニコるボタン 12件">12</button></span></div></div></div>
       <textarea>書きかけのコメント</textarea>
       <div><a data-anchor-href="/watch/sm1000002" href="/watch/sm1000002">別の架空の動画</a><div class="c_textOnLayer.lowEm fs_s lc_1">その動画の説明。</div></div>
       <a data-anchor-href="/user/1000001" href="/user/1000001"><p class="fw_bold lc_1">テスト投稿者</p></a>`,
-    sent: ["架空の動画 -テスト用-", "テスト用のタグ", "架空の動画の説明文です", "これは架空の15番目のコメント", "別の架空の動画", "その動画の説明。"],
+    sent: ["架空の動画 -テスト用-", "テスト用のタグ", "架空の動画の説明文です", "これは架空の15番目のコメント", "別の架空の動画", "その動画の説明。", "動画の詳細情報"],
   },
   {
     id: "niconico",
@@ -209,7 +209,7 @@ export const FIXTURES: Fixture[] = [
       <div class="article_body highLightSearchTarget"><figure><figcaption><a>架空の写真の説明</a></figcaption></figure><p>架空の人物が新しい番組「<a data-query="x">テスト放送局の時間</a>」に出演。</p></div>
       <a href="https://news.yahoo.co.jp/articles/a1b2/comments">コメントを見る</a></article>
       <a href="https://news.yahoo.co.jp/pickup/1000001"><div><h1><span>架空のお知らせ 配信を開始</span></h1><time>12/25(金) 6:01</time></div></a>`,
-    sent: ["架空の人物、番組開始を発表", "架空の写真の説明", "架空の人物が新しい番組「", "テスト放送局の時間", "」に出演。", "架空のお知らせ 配信を開始"],
+    sent: ["架空の人物、番組開始を発表", "架空の写真の説明", "架空の人物が新しい番組「", "テスト放送局の時間", "」に出演。", "架空のお知らせ 配信を開始", "コメントを見る"],
   },
   {
     id: "yahoojapan",
@@ -217,7 +217,7 @@ export const FIXTURES: Fixture[] = [
     evidence: "seen",
     html: `<article id="comment-main"><header><h1><a href="https://news.yahoo.co.jp/articles/a1b2">架空の記事の見出し</a></h1></header><ul><li><article><div><p>このコメントを削除しますか？</p></div>
       <article><div><div><h2><a>tester01</a></h2></div><button>非表示・報告</button><ul><li><span>今後表示されなくなります</span></li></ul><p>これは架空の読者コメント。</p></div></article></article></li></ul></article>`,
-    sent: ["架空の記事の見出し", "これは架空の読者コメント。"],
+    sent: ["架空の記事の見出し", "これは架空の読者コメント。", "非表示・報告"],
   },
   {
     id: "yahoojapan",
@@ -227,7 +227,7 @@ export const FIXTURES: Fixture[] = [
       <ul><li><a class="yMWCYupQNdgppL-NV6sMi" href="https://shopping.yahoo.co.jp/"><span>ショッピング</span></a></li></ul>
       <article><a class="yMWCYupQNdgppL-NV6sMi" href="https://news.yahoo.co.jp/pickup/1000001"><div><h1 class="_3cl937Zpn1ce8mDKd5kp7u"><span class="fQMqQTGJTbIMxjQwZA2zk">架空のお知らせ 配信を開始</span></h1><span><svg role="img" aria-label="コメント数"></svg>12</span></div></a></article>
       <article><a href="https://news.yahoo.co.jp/articles/c3d4/images/000"><h1><span>冬の架空写真</span></h1><p><time>12/25(金) 6:01</time></p><cite>架空新聞</cite></a></article>`,
-    sent: ["架空のお知らせ 配信を開始", "冬の架空写真", "架空新聞"],
+    sent: ["架空のお知らせ 配信を開始", "冬の架空写真", "架空新聞", "ショッピング"],
   },
   {
     id: "yahoojapan",
@@ -278,7 +278,7 @@ export const FIXTURES: Fixture[] = [
           <figure><div class="RichText-ConditionalImagePortal"></div><figcaption>散射示意图</figcaption></figure><p data-pid><b>总结一下</b></p></span></span></div></div></span>
           <div class="ContentItem-actions RichContent-actions"><button class="Button VoteButton"><span>赞同数量</span></button></div></div></div>
       <div class="HotSearchCard-item"><a class="HotSearchCard-itemLink"><span class="HotSearchCard-itemText">今天的热搜</span><span class="HotSearchCard-heat">482 万</span></a></div>`,
-    sent: ["天文学话题", "为什么天空是蓝色的", "小时候就想知道", "物理学博士在读", "因为瑞利散射", "波长越短越明显", "散射示意图", "总结一下", "今天的热搜"],
+    sent: ["天文学话题", "为什么天空是蓝色的", "小时候就想知道", "物理学博士在读", "因为瑞利散射", "波长越短越明显", "散射示意图", "总结一下", "今天的热搜", "显示全部", "更多", "赞同数量"],
   },
   {
     id: "zhihu",
@@ -290,7 +290,7 @@ export const FIXTURES: Fixture[] = [
         <div class="DraftEditor-editorContainer"><div class="notranslate public-DraftEditor-content" contenteditable="true" role="textbox"><div data-contents><div class="Editable-unstyled"><span>还没发出的评论</span></div></div></div></div></div></div></div>
         <div data-id><div><a>评论的人</a></div><div class="CommentContent css-va72p6">讲得很清楚</div></div></div>
       <a class="PostItem"><div><h1 class="PostItem-Title">推荐的文章</h1><p class="PostItem-Summary">文章的摘要内容</p><div class="PostItem-Footer"><span>阅读全文</span></div></div></a>`,
-    sent: ["第一节标题", "正文的第一段", "引用的一句话", "讲得很清楚", "推荐的文章", "文章的摘要内容"],
+    sent: ["第一节标题", "正文的第一段", "引用的一句话", "讲得很清楚", "推荐的文章", "文章的摘要内容", "编辑于昨天"],
   },
   {
     id: "zhihu",
@@ -306,7 +306,7 @@ export const FIXTURES: Fixture[] = [
     html: `<div data-testid="showmoretext"><div data-testid="showmoretext-in"><div>Это вымышленная запись для проверки <a href="/x">example.com/abc</a></div><span role="button" tabindex="0">Показать ещё</span></div></div>
       <div class="reply_author"><a class="author">Тестовый Пользователь</a></div>
       <div class="reply_text"><div id="wpt-1_2"><div class="wall_reply_text">Вымышленный комментарий<br>Вторая его строка</div></div></div>`,
-    sent: ["Это вымышленная запись для проверки", "Вымышленный комментарий", "Вторая его строка"],
+    sent: ["Это вымышленная запись для проверки", "Вымышленный комментарий", "Вторая его строка", "Показать ещё"],
   },
   {
     id: "mailru",
@@ -350,7 +350,7 @@ export const FIXTURES: Fixture[] = [
         <ul><li><section><span leaf="">列表里的内容</span></section></li></ul><section>没有段落的文字<p><span leaf="">旁边的一段</span></p></section>
         <section class="mp_profile_iframe_wrp"><mp-common-profile class="js_uneditable" data-nickname="示例公众号"></mp-common-profile></section></div></div>
       <div class="interaction_bar"><button class="sns_opr_btn"><span class="sns_opr_gap">分享这篇</span></button></div>`,
-    sent: ["示例公告的标题", "这是编写的第一段正文。", "示例机构落款", "嵌套的一段，", "加粗的部分", "列表里的内容", "没有段落的文字", "旁边的一段"],
+    sent: ["示例公告的标题", "这是编写的第一段正文。", "示例机构落款", "嵌套的一段，", "加粗的部分", "列表里的内容", "没有段落的文字", "旁边的一段", "分享这篇"],
   },
   {
     id: "tencentdocs",

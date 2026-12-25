@@ -119,7 +119,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "bio", selector: ".intro-title, .intro-content, .rule-content, .forum-des, .user-intro .text-content" },
       // A forum's moderators are listed in the same markup as forums are.
       { kind: "channel", selector: ".forum-name:not(form *, .bar-owner *, .owner-list *), .forum-source .forum" },
-      { kind: "name", selector: ".head-name, .forum-attention.user, :is(.bar-owner, .owner-list) .forum-name" },
+      { kind: "name", selector: ".head-name, .pb-at, .forum-attention.user, :is(.bar-owner, .owner-list) .forum-name" },
       // Guess: the earlier design of a forum's thread list, and of a thread with its replies.
       { kind: "post", selector: "a.j_th_tit, .threadlist_abs" },
       { kind: "post", selector: ".core_title_txt, .d_post_content, .lzl_content_main" },
@@ -193,7 +193,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: ".PostItem-Title, .PostItem-Summary, .HotSearchCard-itemText" },
       { kind: "hashtag", selector: ".QuestionTopic .TopicLink" },
       { kind: "bio", selector: ".AuthorInfo-badgeText" },
-      { kind: "name", selector: ".AuthorInfo-name, .AuthorCard-user-name" },
+      { kind: "name", selector: ".AuthorInfo-name, .AuthorCard-user-name, [data-id]:has(> .CommentContent) > :not(.CommentContent) a" },
       // Guess: a column post's title, answers in a feed, and the hot list.
       { kind: "post", selector: ".Post-Title, .ContentItem-title, .HotItem-title, .HotItem-excerpt" },
     ],
@@ -228,6 +228,8 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "mailru",
     hosts: ["e.mail.ru"],
+    privateSidebar: true,
+    privateLists: '[class*="llc" i], [class*="letter-list" i], [class*="dataset" i], [class*="contact" i]',
     display: "overlay",
     // Guess: webmail needs a login, including whether a letter sits in an iframe.
     rules: [{ kind: "post", selector: ".thread-subject, .letter-body, .letter__body" }],
@@ -235,6 +237,8 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "telegram",
     hosts: ["web.telegram.org"],
+    privateSidebar: true,
+    privateLists: ".chatlist, .chat-list, .ListItem, .search-group, .chat-info, .ChatInfo, .profile-content, .Profile, .reply-markup",
     isChat: true,
     // Source: morethanwords/tweb (/k) and Ajaxy/telegram-tt (/a). Both fill the box for
     // editing a message from its data, but build a quote reply from the text on screen,
@@ -245,6 +249,8 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "weixin",
     hosts: ["wx.qq.com", "wx2.qq.com", "wx8.qq.com", "web.wechat.com", "web.weixin.qq.com", "mp.weixin.qq.com"],
+    privateSidebar: true,
+    privateLists: ".chat_list, .contact_list, .nav_view, .chat_item, .contact_item, .header .info, .title_wrap, .members_wrp",
     // Source: the Angular templates and script that wx.qq.com serves before login.
     rules: [
       { kind: "post", selector: ".js_message_plain, .bubble_cont .app .title, .bubble_cont .app .desc" },
@@ -258,6 +264,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "tencentdocs",
     hosts: ["docs.qq.com"],
+    privateSidebar: true,
     display: "overlay",
     readEditable: true,
     rules: [
@@ -271,6 +278,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "telegraph",
     hosts: ["telegra.ph"],
+    privateSidebar: true,
     display: "overlay",
     readEditable: true,
     // Seen on a public article. It is shown in the very Quill editor that its author's
@@ -282,6 +290,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "notion",
     hosts: ["www.notion.so", "notion.so", "app.notion.com", ".notion.site"],
+    privateSidebar: true,
     display: "overlay",
     readEditable: true,
     // Seen on public notion.site pages. The signed-in editor is unverified.

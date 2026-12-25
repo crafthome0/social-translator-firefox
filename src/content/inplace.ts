@@ -1,6 +1,6 @@
 import { PROCESSED_ATTR } from "./platforms/types";
 import { isEditable, isFormField, isInNestedEditor, isShadowRoot, isText } from "./safety";
-import { splitSecrets, type Piece } from "./secrets";
+import { splitBadge, splitSecrets, type Piece } from "./secrets";
 
 /**
  * Swaps translated text in place of the original, rather than appending it.
@@ -129,6 +129,8 @@ export interface Replacement {
    */
   clearPending(): void;
   apply(translations: readonly string[]): void;
+  /** Puts the original back while the page handles a click, which may read the label. */
+  lendOriginal?(): void;
   /** The element whose text this replaces. */
   readonly body: HTMLElement;
   /** Whether a translation is on the page, or behind its original/translation button. */
@@ -258,7 +260,7 @@ interface GroupMember {
 export function createReplacement(
   container: HTMLElement,
   body: HTMLElement,
-  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string } = {},
+  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; menu?: boolean } = {},
 ): Replacement {
   const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
@@ -291,7 +293,7 @@ export function createReplacement(
    */
   const markReplaced = (): void => {
     installStyles();
-    body.setAttribute(REPLACED_ATTR, markKind(body));
+    body.setAttribute(REPLACED_ATTR, options.menu ? "inline" : markKind(body));
   };
 
   const showTranslation = (): void => {
@@ -385,7 +387,7 @@ export function createReplacement(
 
     markPending() {
       installStyles();
-      body.setAttribute(PENDING_ATTR, markKind(body));
+      body.setAttribute(PENDING_ATTR, options.menu ? "inline" : markKind(body));
     },
 
     clearPending() {
@@ -414,6 +416,12 @@ export function createReplacement(
       if (changed && showToggle && options.toggle !== false) mountToggle();
       const root = body.getRootNode();
       if (isShadowRoot(root)) installShadowStyles(root);
+    },
+
+    lendOriginal() {
+      restore();
+      // Before the next paint, so nobody sees it.
+      requestAnimationFrame(() => applied && !showingOriginal && write(applied));
     },
 
     isApplied: () => applied !== null && body.isConnected,
@@ -462,6 +470,8 @@ export interface CaptureOptions {
   ignore?: string;
   /** Reads editable documents. Only for the overlay, which never writes to the page. */
   readEditable?: boolean;
+  /** A control's label: short words count, and its badge and shortcut are kept. */
+  menu?: boolean;
 }
 
 export interface Capture {
@@ -485,7 +495,7 @@ export function captureText(body: HTMLElement, options: CaptureOptions = {}): Ca
    * sent at all — an empty string makes the endpoint reject the whole request with
    * HTTP 400 — they are restored from the original separators instead.
    */
-  const layout = originals.map((text) => text.split(LINE_BREAKS).flatMap(splitLine));
+  const layout = originals.map((text) => text.split(LINE_BREAKS).flatMap((line) => splitLine(line, options.menu)));
   const slots = layout.flatMap((pieces, node) =>
     pieces.flatMap(({ secret, text }, piece) => (!secret && /\p{L}/u.test(text) ? [{ node, piece }] : [])),
   );
@@ -543,8 +553,9 @@ export function sameText(
 const LINE_BREAKS = /(\n+)/;
 
 /** A line's translatable pieces, and the private details between them. */
-function splitLine(line: string): Piece[] {
-  return line.startsWith("\n") ? [{ text: line, secret: false }] : splitSecrets(line);
+function splitLine(line: string, menu = false): Piece[] {
+  if (line.startsWith("\n")) return [{ text: line, secret: false }];
+  return menu ? splitBadge(line).flatMap((piece) => (piece.secret ? piece : splitSecrets(piece.text))) : splitSecrets(line);
 }
 
 /**
@@ -597,6 +608,9 @@ const SLUG = /^[a-z0-9]+(?:[-_|][a-z0-9]+)+$/i;
  */
 const BARE_TOKEN = /^[a-z0-9]+$/i;
 
+/** On a control, one plain word is a label such as "Settings", and one Chinese character can be too. */
+const LABEL_WORD = /^(?:[A-Z]?[a-z]+|\p{Script=Han})$/u;
+
 /** Text without a letter: counters, phone numbers, one-time codes. Never prose. */
 const NO_LETTERS = /^\P{L}+$/u;
 
@@ -629,6 +643,12 @@ function isLinkFragment(text: string, parent: HTMLElement): boolean {
   return IDENTIFIER.test(text) || /^[\s/:.\-–—|·]+$/.test(text);
 }
 
+const SHORTCUT_SELECTOR = 'kbd, [class*="shortcut" i], [class*="hotkey" i]';
+
+/** An icon font draws a word such as "home" as a picture, which another word would break. */
+const isIcon = (text: string, parent: HTMLElement): boolean =>
+  /^\p{Co}/u.test(text) || (/^[\w ]+$/.test(text) && /^[^,]*(?:icon|symbol|glyph)/i.test(getComputedStyle(parent).fontFamily));
+
 function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions): Text[] {
   const blocked = options.readEditable
     ? (node: Node) => isFormField(node) || isInNestedEditor(node, root)
@@ -636,7 +656,8 @@ function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const text = (node.textContent ?? "").trim();
-      if (text.length < MIN_SEGMENT_LENGTH) return NodeFilter.FILTER_REJECT;
+      const isLabel = options.menu === true && LABEL_WORD.test(text);
+      if (text.length < MIN_SEGMENT_LENGTH && !isLabel) return NodeFilter.FILTER_REJECT;
       const parent = node.parentElement;
       if (!parent) return NodeFilter.FILTER_REJECT;
       // Our own toggle is a button we injected: its label is already in the
@@ -652,6 +673,8 @@ function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions
       if (blocked(node)) return NodeFilter.FILTER_REJECT;
       // WeChat renders every plain chat message as a <pre>.
       if (!translateCode && parent.closest("code, pre:not(.js_message_plain)")) return NodeFilter.FILTER_REJECT;
+      if (options.menu && (parent.closest(SHORTCUT_SELECTOR) || isIcon(text, parent))) return NodeFilter.FILTER_REJECT;
+      if (isLabel) return NodeFilter.FILTER_ACCEPT;
       // Identifiers stay verbatim whether or not they sit inside an anchor.
       if ([IDENTIFIER, SLUG, BARE_TOKEN, NO_LETTERS, ACCOUNT_ID].some((shape) => shape.test(text))) {
         return NodeFilter.FILTER_REJECT;

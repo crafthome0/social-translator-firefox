@@ -107,3 +107,21 @@ export function splitSecrets(line: string): Piece[] {
   if (from < line.length) pieces.push({ text: line.slice(from), secret: false });
   return pieces;
 }
+
+const COUNT = String.raw`\d[\d.,:]*(?:\s?(?:[万亿萬億만억]|[kKmMbB](?![a-z])|тыс\.?|млн\.?))?\+?`;
+/** Not after a Latin letter, where the number belongs to a name such as "Web3". */
+const TRAILING_BADGE = new RegExp(String.raw`(?:\s*[(（[]\s*${COUNT}\s*[)）\]]|(?<![A-Za-z\d.,:])\s*${COUNT})\s*$`, "u");
+const LEADING_BADGE = new RegExp(String.raw`^\s*${COUNT}(?:\s+|$)`, "u");
+const SHORTCUT = /\s*(?:(?:(?:Ctrl|Control|Alt|Option|Shift|Cmd|Command|Meta)\s*\+\s*)+\S+|[⌘⇧⌥⌃]+\s*\S*|[(（][A-Z][)）])\s*$/;
+
+/** A control's label apart from its counter and keyboard shortcut, which stay as they are. */
+export function splitBadge(line: string): Piece[] {
+  const start = LEADING_BADGE.exec(line)?.[0].length ?? 0;
+  const rest = line.slice(start);
+  const end = start + (SHORTCUT.exec(rest)?.index ?? TRAILING_BADGE.exec(rest)?.index ?? rest.length);
+  return [
+    { text: line.slice(0, start), secret: true },
+    { text: line.slice(start, end), secret: false },
+    { text: line.slice(end), secret: true },
+  ].filter(({ text }) => text !== "");
+}

@@ -9,6 +9,7 @@ import {
   uninstallStyles,
   type Replacement,
 } from "./inplace";
+import { findMenus } from "./menus";
 import { keepAtEnd } from "./scroll";
 import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
 import { EDITOR_ATTRIBUTES, isBeingEdited, isEditable } from "./safety";
@@ -96,6 +97,7 @@ async function main(): Promise<void> {
 
   watchForEditing(document);
   document.addEventListener("scroll", queueScan, { capture: true, passive: true });
+  window.addEventListener("click", lendLabels, { capture: true });
   attach();
   queueScan();
 
@@ -221,16 +223,27 @@ const editingObserver = new MutationObserver((records) => {
   // The overlay has nothing to take out of the page. It only drops what the site's rules
   // no longer cover, such as an article its author has begun to edit.
   const shown = adapter.display === "overlay" ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
-  for (const ref of live.keys()) {
+  for (const [ref, kind] of live) {
     const replacement = ref.deref();
     if (!replacement) continue;
     const { body } = replacement;
     // One part of a text can become an editor, not only the whole of it.
-    const lost = shown ? !shown.has(body) : isEditable(body) || [...editors].some((editor) => body.contains(editor));
+    const lost = shown && kind !== "menu" ? !shown.has(body) : isEditable(body) || [...editors].some((editor) => body.contains(editor));
     if (lost) replacement.revert();
   }
   queueScan();
 });
+
+/** A page may tell its tabs apart by their words, so a click finds the ones it wrote. */
+function lendLabels(event: Event): void {
+  const pressed = event.composedPath();
+  for (const [ref, kind] of live) {
+    const replacement = kind === "menu" ? ref.deref() : undefined;
+    if (!replacement?.isApplied()) continue;
+    // The label, or a control right around it.
+    if (pressed.includes(replacement.body) || replacement.body.parentElement === pressed[0]) replacement.lendOriginal?.();
+  }
+}
 
 function watchForEditing(root: Node): void {
   editingObserver.observe(root, { subtree: true, attributes: true, attributeFilter: EDITOR_ATTRIBUTES });
@@ -283,20 +296,21 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   // Every read comes before the first write, or each target would force a new layout.
   // Documents and mail are private: only what is being read is sent.
   const margin = overlay || pressed ? 0 : NEAR_MARGIN;
-  const near = adapter
-    .findTargets(root)
-    .filter(
-      ({ kind, container, body }) =>
-        wantsKind(kind) &&
-        !awaiting.has(container) &&
-        (!only || only.has(container)) &&
-        isOnScreen(body, margin) &&
-        body.checkVisibility(),
-    );
-  const stale = outermost(near).filter(({ container, body }) => {
+  const isNear = ({ kind, container, body }: Target): boolean =>
+    wantsKind(kind) &&
+    !awaiting.has(container) &&
+    (!only || only.has(container)) &&
+    isOnScreen(body, margin) &&
+    body.checkVisibility();
+  const content = adapter.findTargets(root);
+  const menus =
+    settings.kinds.menus && !only
+      ? findMenus(adapter, [document.body, ...(adapter.innerRoots?.() ?? [])], content, (el) => isOnScreen(el, margin))
+      : [];
+  const stale = [...outermost(content.filter(isNear)), ...menus.filter(isNear)].filter(({ kind, container, body }) => {
     const existing = replacements.get(container);
     // Never a block the user is still typing.
-    return (!existing || existing.isStale()) && !(overlay && isBeingEdited(body));
+    return (!existing || existing.isStale()) && !(overlay && kind !== "menu" && isBeingEdited(body));
   });
 
   // What the reader sees is packed and sent before what is only nearby.
@@ -333,14 +347,16 @@ function replace(target: Target, insist: boolean): Replacement | null {
   replacements.get(container)?.revert();
   // Forgotten rather than kept, so text that was an editor is picked up afterwards.
   replacements.delete(container);
+  releaseLabels(target);
   // A stale entry means the post was expanded or React re-rendered it, so the
   // replacement is rebuilt against the current text nodes. Cached segments make
   // this free for the part that was already translated.
   const replacement =
-    adapter.display === "overlay"
+    adapter.display === "overlay" && target.kind !== "menu"
       ? createOverlayReplacement(target.body, target)
       : createReplacement(container, target.body, {
         toggle: target.toggleable === true,
+        menu: target.kind === "menu",
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
         ...(target.ignore ? { ignore: target.ignore } : {}),
@@ -351,6 +367,19 @@ function replace(target: Target, insist: boolean): Replacement | null {
   replacements.set(container, replacement);
   live.set(new WeakRef(replacement), target.kind);
   return replacement;
+}
+
+/** A label's element changes when the site puts a badge in it. The one it had goes back first. */
+function releaseLabels({ body, ignore }: Target): void {
+  for (const [ref, kind] of live) {
+    const label = kind === "menu" ? ref.deref() : undefined;
+    if (!label || label.body === body) continue;
+    const shared = body.contains(label.body) ? !ignore || !label.body.closest(ignore) : label.body.contains(body);
+    if (!shared) continue;
+    label.revert();
+    live.delete(ref);
+    replacements.delete(label.body);
+  }
 }
 
 const textOf = (replacement: Replacement): string => replacement.segments.join("\n");
@@ -367,6 +396,8 @@ function wantsKind(kind: TargetKind): boolean {
       return settings.kinds.channelNames;
     case "hashtag":
       return settings.kinds.hashtags;
+    case "menu":
+      return settings.kinds.menus;
   }
 }
 
@@ -406,6 +437,7 @@ async function retranslate(entries: readonly Entry[]): Promise<void> {
     ),
     isWanted: () => entries.some(isCurrent),
     isVisible: () => entries.some(({ target }) => isOnScreen(target.body)),
+    isMenu: entries.every(({ target }) => target.kind === "menu"),
   };
 
   // Answered at once when everything is known: a repeated display name is identical

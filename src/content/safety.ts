@@ -75,3 +75,18 @@ export function isBeingEdited(body: HTMLElement): boolean {
   const caret = body.ownerDocument.getSelection()?.anchorNode;
   return !!caret && body.contains(caret) && body.isContentEditable;
 }
+
+const PRIVATE_FIELD_SELECTOR =
+  'input[type="password"], input[type="email"], input[type="tel"], input[autocomplete="one-time-code"], input[autocomplete^="cc-"]';
+const PRIVATE_HEADING =
+  /backup codes?|two-factor|authenticat|authoriz|password|billing|payment|백업 ?코드|2단계|인증|승인|비밀번호|결제|备用码|两步|双重|授权|密码|付款|バックアップコード|二要素|認証|パスワード|支払|резервн|двухфактор|авториз|парол|оплат/i;
+
+/** A dialog or form about the user's password, account or payment, told by its fields and heading. */
+export function isPrivateDialog(el: HTMLElement): boolean {
+  const dialog = el.closest('[role="dialog"], dialog, form, [class*="modal" i]');
+  if (!dialog) return false;
+  return (
+    dialog.querySelector(PRIVATE_FIELD_SELECTOR) !== null ||
+    [...dialog.querySelectorAll("h1, h2")].some((heading) => PRIVATE_HEADING.test(heading.textContent ?? ""))
+  );
+}

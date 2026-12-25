@@ -23,6 +23,9 @@ export interface SiteSpec {
   display?: PlatformAdapter["display"];
   readEditable?: boolean;
   isChat?: boolean;
+  privateSidebar?: boolean;
+  /** Lists of people, conversations or files, whose rows look like buttons. */
+  privateLists?: string;
 }
 
 export function defineSite(spec: SiteSpec): PlatformAdapter {
@@ -30,6 +33,8 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     id: spec.id,
     ...(spec.display ? { display: spec.display } : {}),
     ...(spec.isChat ? { isChat: true } : {}),
+    ...(spec.privateSidebar ? { privateSidebar: true } : {}),
+    isPrivate: (el) => !!spec.privateLists && el.closest(spec.privateLists) !== null,
 
     matches: ({ hostname }) =>
       spec.hosts.some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)),

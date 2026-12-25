@@ -39,6 +39,8 @@ export interface Job {
   isWanted: () => boolean;
   /** What the reader is looking at overtakes what is only nearby. */
   isVisible: () => boolean;
+  /** Labels of the site's own controls: they go together, and are the same on all its pages. */
+  isMenu?: boolean;
 }
 
 /** The job was dropped before anything was sent; not a failure of the engine. */
@@ -309,12 +311,14 @@ function askModel(
 }
 
 function sendCollectedPosts(): void {
-  const posts = collectingPosts.splice(0);
+  const collected = collectingPosts.splice(0);
+  const menus = collected.filter(({ jobs }) => jobs.every(({ isMenu }) => isMenu));
+  const posts = collected.filter((post) => !menus.includes(post));
   const seen = new Set(posts.filter(({ jobs }) => jobs.some((job) => job.isVisible())));
   const near = posts.filter((post) => !seen.has(post));
   // More of them together when there are too many to send all at once.
   const together = Math.min(POSTS_PER_REQUEST, Math.max(VISIBLE_POSTS_PER_REQUEST, Math.ceil(seen.size / limit)));
-  for (const [part, most] of [[[...seen], together], [near, POSTS_PER_REQUEST]] as const) {
+  for (const [part, most] of [[[...seen], together], [menus, MAX_TEXTS], [near, POSTS_PER_REQUEST]] as const) {
     const groups = new Map<string, Post[]>();
     for (const post of part) {
       const key = [post.target, post.source ?? "", post.jobs[0]!.failures].join("\u0000");
@@ -357,12 +361,13 @@ async function sendPosts(posts: readonly Post[]): Promise<void> {
     }, posts);
     if (now !== generation) throw new Dropped();
     let from = 0;
-    for (const { texts, resolve } of wanted) {
+    for (const { texts, jobs, resolve } of wanted) {
       const results = answers.slice(from, (from += texts.length)).map(({ translated, sourceLanguage }, index) => ({
         t: translated,
         s: isKnown(sourceLanguage) ? sourceLanguage : (languageByScript(texts[index]!) ?? sourceLanguage),
       }));
-      const key = wanted.length === 1 ? postKey(texts) : screenKey(texts);
+      const shared = jobs.every(({ isMenu }) => isMenu) ? siteKey : screenKey;
+      const key = wanted.length === 1 ? postKey(texts) : shared(texts);
       setCached(key, target, settings.preferredProvider, JSON.stringify(results));
       resolve(results);
     }
@@ -403,10 +408,14 @@ function screenKey(texts: readonly string[]): string {
   return `\u0002${origin}${pathname}${hash}${postKey(texts)}`;
 }
 
+/** The same, for a label that every page of the site repeats. */
+const siteKey = (texts: readonly string[]): string => `\u0003${new URL(location.href).origin}${postKey(texts)}`;
+
 function readPost(texts: readonly string[], target: string, settings: Settings): StoredResult[] | undefined {
   const cached =
     getCached(postKey(texts), target, settings.preferredProvider) ??
-    getCached(screenKey(texts), target, settings.preferredProvider);
+    getCached(screenKey(texts), target, settings.preferredProvider) ??
+    getCached(siteKey(texts), target, settings.preferredProvider);
   if (cached === undefined) return undefined;
   try {
     const stored: unknown = JSON.parse(cached);
