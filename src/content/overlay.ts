@@ -105,6 +105,28 @@ function createPanel(): { host: HTMLElement; list: HTMLElement } {
   return { host, list };
 }
 
+export const PRESS_ID = "social-translator-press";
+
+/** The manual mode's button. It sits opposite the panel and outside <body>, like it. */
+export function showPressButton(onPress: (() => void) | null): void {
+  document.getElementById(PRESS_ID)?.remove();
+  if (!onPress) return;
+  const host = document.createElement("div");
+  host.id = PRESS_ID;
+  const style = document.createElement("style");
+  style.textContent = `${PANEL_STYLES}
+:host { inset-inline: 16px auto; }
+section { width: auto; }`;
+  const section = document.createElement("section");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "\u{1F310} 화면 번역";
+  button.addEventListener("click", onPress);
+  section.append(button);
+  host.attachShadow({ mode: "open" }).append(style, section);
+  document.documentElement.append(host);
+}
+
 /** Same contract as `createReplacement`, but the page's own DOM is only read. */
 export function createOverlayReplacement(body: HTMLElement, options: CaptureOptions): Replacement {
   const capture = captureText(body, options);

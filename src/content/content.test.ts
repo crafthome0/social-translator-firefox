@@ -144,6 +144,47 @@ describe("editable documents", () => {
   });
 });
 
+describe("translate only when pressed", () => {
+  const press = `(async () => { document.getElementById("social-translator-press").shadowRoot.querySelector("button").click(); ${SETTLE} })()`;
+  const manual = { settings: { translateMode: "manual" } };
+
+  for (const url of [PUBLIC, "https://notion.so/1"]) {
+    test(`sends nothing by itself, then only what is on screen: ${url}`, async () => {
+      const block = (id: string, text: string) =>
+        `<div class="article-content"><h1 id="${id}" data-content-editable-leaf="true">${text}</h1></div>`;
+      page = await openPage(url, block("top", "第一段文字") + `<div style="height:3000px"></div>` + block("far", "第二段文字"), manual);
+      await page.run(`(async () => { document.body.append(document.createElement("i")); ${SETTLE} })()`);
+      expect(await page.sent()).toEqual([]);
+      await page.run(press);
+      expect(await page.sent()).toEqual(["第一段文字"]);
+      await page.run(`(async () => { far.scrollIntoView(); ${SETTLE} })()`);
+      expect(await page.sent()).toEqual(["第一段文字"]);
+      await page.run(press);
+      expect(await page.sent()).toEqual(["第一段文字", "第二段文字"]);
+    });
+  }
+
+  test("pressing again retries a failure", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), manual);
+    await page.run("window.failing = true");
+    await page.run(press);
+    expect(await page.run<string>("post.outerHTML")).toBe(`<h1 id="post">珍贵画面</h1>`);
+    await page.run("window.failing = false");
+    await page.run(press);
+    expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面");
+  });
+
+  test("the button is there only in manual mode on an enabled site", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), manual);
+    const shown = (patch: object) =>
+      page.run<boolean>(`(changeSettings(${JSON.stringify(patch)}), !!document.getElementById("social-translator-press"))`);
+    expect(await shown({})).toBe(true);
+    expect(await shown({ enabled: false })).toBe(false);
+    expect(await shown({ enabled: true })).toBe(true);
+    expect(await shown({ translateMode: "auto" })).toBe(false);
+  });
+});
+
 test("addresses, account ids and codes are not sent", async () => {
   const kept = ["user@example.com", "https://a.cn/x", "@某人", "+86 138 0000 0000", "839201", "抖音号：abc123", "wxid_ab12"];
   page = await openPage(PUBLIC, post([...kept, "正文内容"].map((text) => `<span>${text}</span>`).join("") + "<address>北京市朝阳区</address>"));

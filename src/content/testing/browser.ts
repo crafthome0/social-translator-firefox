@@ -65,6 +65,7 @@ export async function openPage(
       runtime: {
         onMessage: { addListener() {} },
         sendMessage: async ({ texts }) => {
+          if (window.failing) return { ok: false, error: "fake failure" };
           sentTexts.push(...texts);
           await new Promise((done) => setTimeout(done, ${options.replyDelay ?? 0}));
           return { ok: true, value: texts.map((text) => ({ translated: "번역:" + text, sourceLanguage: "xx", provider: "google-free" })) };

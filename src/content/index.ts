@@ -7,7 +7,7 @@ import {
   setToggleVisible,
   type Replacement,
 } from "./inplace";
-import { createOverlayReplacement, isOnScreen, renderOverlay } from "./overlay";
+import { createOverlayReplacement, isOnScreen, renderOverlay, showPressButton } from "./overlay";
 import { isBeingEdited } from "./safety";
 import { discordAdapter } from "./platforms/discord";
 import { dismissNativeTranslation, readLangHint, xAdapter } from "./platforms/x";
@@ -48,12 +48,18 @@ async function main(): Promise<void> {
   setToggleVisible(settings.showToggle);
   setHashtagsEnabled(settings.kinds.hashtags);
   setCodeEnabled(settings.kinds.codeBlocks);
+  const syncPressButton = (): void => {
+    const manual = isActive(settings, adapter) && settings.translateMode === "manual";
+    showPressButton(manual ? () => void scan(adapter, settings, true) : null);
+  };
+  syncPressButton();
   onSettingsChanged((next) => {
     const wasEnabled = isActive(settings, adapter);
     const hashtagsChanged =
       settings.kinds.hashtags !== next.kinds.hashtags ||
       settings.kinds.codeBlocks !== next.kinds.codeBlocks;
     settings = next;
+    syncPressButton();
     setToggleVisible(settings.showToggle);
     setHashtagsEnabled(settings.kinds.hashtags);
     setCodeEnabled(settings.kinds.codeBlocks);
@@ -116,8 +122,12 @@ function isActive(settings: Settings, adapter: PlatformAdapter): boolean {
   return settings.enabled && settings.perSite[adapter.id];
 }
 
-async function scan(adapter: PlatformAdapter, settings: Settings): Promise<void> {
+/** `pressed` is the user asking, in manual mode, for what is on screen right now. */
+async function scan(adapter: PlatformAdapter, settings: Settings, pressed = false): Promise<void> {
   if (!isActive(settings, adapter)) return;
+  const overlay = adapter.display === "overlay";
+  if (overlay) renderOverlay();
+  if (settings.translateMode === "manual" && !pressed) return;
 
   const root = adapter.observeRoot() ?? document.body;
   // Must precede findTargets: while X's translation shows, the text we capture is
@@ -125,8 +135,6 @@ async function scan(adapter: PlatformAdapter, settings: Settings): Promise<void>
   // Document-scoped because the immersive viewer renders outside the observed root.
   if (adapter.id === "x" && settings.overrideNative) dismissNativeTranslation(document);
 
-  const overlay = adapter.display === "overlay";
-  if (overlay) renderOverlay();
   for (const target of adapter.findTargets(root)) {
     if (!wantsKind(target.kind, settings)) continue;
 
@@ -134,7 +142,8 @@ async function scan(adapter: PlatformAdapter, settings: Settings): Promise<void>
     if (existing && !existing.isStale()) continue;
     // Documents and chats are long and private: only what is being read is sent,
     // and never a block the user is still typing.
-    if (overlay && (!isOnScreen(target.body) || isBeingEdited(target.body))) continue;
+    if ((overlay || pressed) && !isOnScreen(target.body)) continue;
+    if (overlay && isBeingEdited(target.body)) continue;
 
     // A stale entry means the post was expanded or React re-rendered it, so the
     // replacement is rebuilt against the current text nodes. Cached segments make
@@ -265,7 +274,8 @@ async function retranslate(
     applied = true;
   } catch {
     // A failed translation leaves the original text visible, which is the correct
-    // fallback for a page the user is reading. The sweep will retry.
+    // fallback for a page the user is reading. Pressing again has to retry it.
+    if (settings.translateMode === "manual") replacements.delete(target.container);
   } finally {
     if (!applied) replacement.clearPending();
   }
