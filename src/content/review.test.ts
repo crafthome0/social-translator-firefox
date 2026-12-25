@@ -99,8 +99,8 @@ describe("how much is sent", () => {
   test("a model gets several short posts per request, a few requests at a time", async () => {
     page = await openPage(PUBLIC, feed(12), { settings: { preferredProvider: "codex" }, replyDelay: 50 });
     await wait(400);
-    expect(await page.run<number>("requests.length")).toBe(2);
-    expect(await page.run<number>("Math.max(...requests.map(({ texts }) => texts.length))")).toBe(8);
+    // Eight are on screen and go in pairs, to show the first ones soon; the rest follow together.
+    expect(await page.run<number[]>("requests.map(({ texts }) => texts.length)")).toEqual([2, 2, 2, 2, 4]);
     for (let index = 0; index < 12; index += 1) expect(await text(`#p${index}`)).toBe(`번역:第${index}条新闻标题`);
   });
 
@@ -108,12 +108,83 @@ describe("how much is sent", () => {
   const long = (index: number) => `第${index}条` + "很长的文章内容".repeat(90);
   const tall = (html: string) => html.replaceAll("<h1 ", '<h1 style="height:30px;overflow:hidden" ');
 
-  test("a model gets a long post on its own, six requests at a time", async () => {
-    page = await openPage(PUBLIC, tall(feed(8, long)) + post("短的标题", "short"), { settings: { preferredProvider: "codex" }, replyDelay: 200 });
+  test("a model gets a long post on its own, twelve requests at a time", async () => {
+    page = await openPage(PUBLIC, tall(feed(14, long)) + post("短的标题", "short"), { settings: { preferredProvider: "codex" }, replyDelay: 200 });
     await wait(900);
-    expect(await page.run<number[]>("requests.map(({ texts }) => texts.length)")).toEqual(Array(9).fill(1));
-    expect(await page.run<number>("mostOpen")).toBe(6);
+    expect(await page.run<number[]>("requests.map(({ texts }) => texts.length)")).toEqual(Array(15).fill(1));
+    expect(await page.run<number>("mostOpen")).toBe(12);
   });
+
+  test("what is only nearby goes in larger requests, after what is on screen", async () => {
+    page = await openPage(PUBLIC, feed(17), { settings: { preferredProvider: "codex" } });
+    expect(await page.run<number[]>("requests.map(({ texts }) => texts.length)")).toEqual([2, 2, 2, 2, 7]);
+    expect(await page.run<string>("requests[4].texts[0]")).toBe("第8条新闻标题");
+  });
+
+  test("a screen crowded with posts still goes out all at once", async () => {
+    const crowded = Array.from({ length: 36 }, (_, index) => post(`第${index}条新闻标题`, `p${index}`)).join("");
+    page = await openPage(PUBLIC, crowded.replaceAll("<h1 ", '<h1 style="margin:0;height:20px;font-size:14px" '), { settings: { preferredProvider: "codex" } });
+    expect(await page.run<number[]>("requests.map(({ texts }) => texts.length)")).toEqual(Array(12).fill(3));
+  });
+
+  test("an overloaded engine is asked for less at once, then slowly for more, and no text is lost", async () => {
+    page = await openPage(PUBLIC, "", { settings: { preferredProvider: "openai-compatible" } });
+    const later = (ms: number) =>
+      page.run(`(async () => { Date.now = ((now) => () => now + ${ms})(Date.now()); document.body.append(document.createElement("i")); await new Promise((done) => setTimeout(done, 1500)); })()`);
+    await page.run(`(async () => {
+      window.overloaded = true; window.peaks = []; let running = 0;
+      browser.runtime.sendMessage = async (m) => {
+        requests.push(m); running += 1; peaks.push(running);
+        await new Promise((done) => setTimeout(done, 60)); running -= 1;
+        return overloaded ? { ok: false, error: "TranslationError: rate limit exceeded (HTTP 429)" }
+          : { ok: true, value: m.texts.map((t) => ({ translated: "번역:" + t, sourceLanguage: "zh", provider: m.preferredProvider })) };
+      };
+      document.body.innerHTML = ${JSON.stringify(tall(feed(15, long)))};
+      await new Promise((done) => setTimeout(done, 1500));
+    })()`);
+    // One burst is one signal: twelve, then six.
+    expect(await page.run<number>("peaks[11]")).toBe(12);
+    expect(await page.run<number>("Math.max(...peaks.slice(12))")).toBeLessThanOrEqual(6);
+    await page.run(`overloaded = false, peaks.length = 0`);
+    await later(6000);
+    expect(await page.run<number>(`document.body.textContent.split("번역:").length - 1`)).toBe(15);
+    expect(await page.run<number>("peaks[0]")).toBe(1);
+    expect(await page.run<number>("Math.max(...peaks)")).toBeLessThan(12);
+  }, 15_000);
+
+  test("short posts refused for overload are not split up, which would only add requests", async () => {
+    page = await openPage(PUBLIC, "", { settings: { preferredProvider: "openai-compatible" } });
+    await page.run(`(async () => {
+      browser.runtime.sendMessage = async (m) => (requests.push(m), { ok: false, error: "TranslationError: server error (HTTP 503)" });
+      document.body.innerHTML = ${JSON.stringify(feed(6))}; ${SETTLE}
+      Date.now = ((now) => () => now + 6000)(Date.now()); document.body.append(document.createElement("i")); ${SETTLE}
+    })()`);
+    expect(await page.run<number[]>("requests.map(({ texts }) => texts.length)")).toEqual([2, 2, 2, 2, 2, 2]);
+  });
+
+  test("a text that keeps failing is given up, one the engine was too busy for is not", async () => {
+    const tries = async (error: string) => {
+      page = await openPage(PUBLIC, "", { settings: { preferredProvider: "openai-compatible" } });
+      await page.run(`(async () => {
+        const send = browser.runtime.sendMessage;
+        window.error = ${JSON.stringify(error)};
+        browser.runtime.sendMessage = (m) => m.texts.includes("坏的一条") && error ? (requests.push(m), Promise.resolve({ ok: false, error })) : send(m);
+        document.body.innerHTML = ${JSON.stringify(post("坏的一条"))}; ${SETTLE}
+        for (let round = 0; round < 12; round += 1) {
+          Date.now = ((now) => () => now + 400_000)(Date.now()); document.body.append(document.createElement("i"));
+          await new Promise((done) => setTimeout(done, 350));
+        }
+      })()`);
+      return page.run<number>("requests.length");
+    };
+    expect(await tries("Error: model response is not a JSON array")).toBe(8);
+    page.close();
+    expect(await tries("TranslationError: rate limit exceeded (HTTP 429)")).toBe(8);
+    // Something else got through, so the engine is back.
+    await page.run(`(async () => { error = ""; document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(post("别的一条", "other"))}); ${SETTLE}
+      document.body.append(document.createElement("i")); ${SETTLE} })()`);
+    expect(await text("#post")).toBe("번역:坏的一条");
+  }, 30_000);
 
   test("an article is cut into requests that can run side by side", async () => {
     const paragraphs = Array.from({ length: 12 }, (_, index) => `<p style="margin:0;height:20px;overflow:hidden">${long(index)}</p>`).join("");
@@ -126,18 +197,18 @@ describe("how much is sent", () => {
   test("what is on screen goes first, also when the reader moves on", async () => {
     page = await openPage(PUBLIC, "", { settings: { preferredProvider: "codex" }, replyDelay: 400 });
     // Below the fold comes first in the document, as a page with a fixed column has it.
-    const below = tall(feed(16, long));
+    const below = tall(feed(18, long)).replaceAll("height:100px", "height:50px");
     const above = Array.from({ length: 3 }, (_, index) => `<h1 id="top${index}">第${index}个在上面</h1>`).join("");
     await page.run(`(async () => {
-      document.body.innerHTML = '<div style="position:absolute;top:910px">' + ${JSON.stringify(below)} + '</div><div class="article-content" style="position:absolute;top:0">' + ${JSON.stringify(above)} + '</div>';
+      document.body.innerHTML = '<div style="position:absolute;top:910px;padding-bottom:900px">' + ${JSON.stringify(below)} + '</div><div class="article-content" style="position:absolute;top:0">' + ${JSON.stringify(above)} + '</div>';
       await new Promise((done) => setTimeout(done, 350));
     })()`);
     expect(await page.run<string[]>("requests[0].texts")).toEqual(["第0个在上面", "第1个在上面", "第2个在上面"]);
-    // Six are on their way, and the rest wait. The reader jumps to the last of them.
-    await page.run(`p8.scrollIntoView()`);
+    // Twelve are on their way, and the rest wait. The reader jumps to one of the last.
+    await page.run(`p16.scrollIntoView()`);
     await wait(300);
-    const next = await page.run<string>("requests[6].texts[0]");
-    expect(next).toStartWith("第8条");
+    const next = await page.run<string>("requests[12].texts[0]");
+    expect(next).toStartWith("第16条");
   });
 
   test("one post the model answers badly does not hold back those sent with it", async () => {
@@ -152,15 +223,15 @@ describe("how much is sent", () => {
     // At once, not after the pause that follows a failure.
     for (const index of [0, 1, 2, 4, 5, 6, 7]) expect(await text(`#p${index}`)).toBe(`번역:第${index}条新闻标题`);
     expect(await text("#p3")).toBe("第3条新闻标题");
-    // 8, 4 and 4, 2 and 2, 1 and 1.
-    expect(await page.run<number>("requests.length")).toBe(7);
+    // Four pairs; the second one again as 1 and 1.
+    expect(await page.run<number>("requests.length")).toBe(6);
   });
 
   test("a refusal that has nothing to do with the texts is not split into more requests", async () => {
     page = await openPage(PUBLIC, "", { settings: { preferredProvider: "openai-compatible" } });
     await page.run(`(async () => {
       browser.runtime.sendMessage = (m) => (requests.push(m), Promise.resolve({ ok: false, error: "TranslationError: rate limit exceeded (HTTP 429)" }));
-      document.body.innerHTML = ${JSON.stringify(feed(8))};
+      document.body.innerHTML = ${JSON.stringify(feed(2))};
       ${SETTLE}
     })()`);
     expect(await page.run<number>("requests.length")).toBe(1);
@@ -183,11 +254,11 @@ describe("how much is sent", () => {
   });
 
   test("nothing still waiting its turn is sent after switching off", async () => {
-    page = await openPage(PUBLIC, tall(feed(12, long)), { settings: { preferredProvider: "codex" }, replyDelay: 700 });
-    expect(await page.sent()).toHaveLength(6);
+    page = await openPage(PUBLIC, tall(feed(16, long)), { settings: { preferredProvider: "codex" }, replyDelay: 700 });
+    expect(await page.sent()).toHaveLength(12);
     await change({ enabled: false });
     await wait(900);
-    expect(await page.sent()).toHaveLength(6);
+    expect(await page.sent()).toHaveLength(12);
   });
 
   test("one text the engine rejects does not hold back the others", async () => {
@@ -653,8 +724,8 @@ describe("a language model's requests", () => {
   test("a shared one survives the first post leaving the page", async () => {
     page = await openPage(PUBLIC, "", { settings: { ...model }, replyDelay: 500 });
     await page.run(`(async () => {
-      // Six slow ones fill every slot, so the shared text has to wait.
-      document.body.innerHTML = ${JSON.stringify(Array.from({ length: 6 }, (_, index) => post(`第${index}条` + "很长的文章内容".repeat(90), `slow${index}`).replace("<h1 ", '<h1 style="height:30px;overflow:hidden" ')).join("") + post("同样的标题", "one") + post("同样的标题", "two"))};
+      // Twelve slow ones fill every slot, so the shared text has to wait.
+      document.body.innerHTML = ${JSON.stringify(Array.from({ length: 12 }, (_, index) => post(`第${index}条` + "很长的文章内容".repeat(90), `slow${index}`).replace("<h1 ", '<h1 style="height:30px;overflow:hidden" ')).join("") + post("同样的标题", "one") + post("同样的标题", "two"))};
       ${SETTLE}
       one.remove();
     })()`);

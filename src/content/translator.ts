@@ -16,15 +16,15 @@ import { baseTag, languageByScript, needsSource, shouldSkip, targetFor } from ".
  * together is only reused on the same screen.
  */
 
-/** The background runs as many at once. */
-const MAX_OPEN_REQUESTS = 6;
+/** The background runs as many at once for a language model, and holds Google to fewer. */
+const MAX_OPEN_REQUESTS = 12;
 const MAX_TEXTS = 40;
 const MAX_CHARS = 4000;
 /** A model writes its answer word by word, so several short requests beat one long one. */
-const MODEL_CHARS = 800;
+const MODEL_CHARS = 400;
 const POSTS_PER_REQUEST = 8;
-/** A longer post goes alone, so the short ones do not wait for it. */
-const LONG_POST_CHARS = 500;
+/** Posts sent together are answered together, so what is on screen goes in smaller requests. */
+const VISIBLE_POSTS_PER_REQUEST = 2;
 
 /** A translation, or null when the text should stay as it is. */
 export type Output = string | null;
@@ -33,7 +33,7 @@ export interface Job {
   texts: readonly string[];
   /** The page's own statement of the language, as X makes it. */
   hint?: string | undefined;
-  /** How often this has failed; a failing batch is retried in smaller ones. */
+  /** How often this was refused, other than for overload; it is retried in smaller batches. */
   failures: number;
   /** Asked right before sending, so nothing leaves for text that is gone or switched off. */
   isWanted: () => boolean;
@@ -54,6 +54,8 @@ let generation = 0;
 /** Drops everything waiting, and disowns what is already on its way. */
 export function forgetRequests(): void {
   generation += 1;
+  limit = MAX_OPEN_REQUESTS;
+  cuts += 1;
   asked.clear();
   askedPosts.clear();
   dropWaiting();
@@ -307,21 +309,25 @@ function askModel(
 }
 
 function sendCollectedPosts(): void {
-  const groups = new Map<string, Post[]>();
-  for (const post of collectingPosts.splice(0)) {
-    const key = [post.target, post.source ?? "", post.jobs[0]!.failures].join("\u0000");
-    const group = groups.get(key);
-    if (group) group.push(post);
-    else groups.set(key, [post]);
+  const posts = collectingPosts.splice(0);
+  const seen = new Set(posts.filter(({ jobs }) => jobs.some((job) => job.isVisible())));
+  const near = posts.filter((post) => !seen.has(post));
+  // More of them together when there are too many to send all at once.
+  const together = Math.min(POSTS_PER_REQUEST, Math.max(VISIBLE_POSTS_PER_REQUEST, Math.ceil(seen.size / limit)));
+  for (const [part, most] of [[[...seen], together], [near, POSTS_PER_REQUEST]] as const) {
+    const groups = new Map<string, Post[]>();
+    for (const post of part) {
+      const key = [post.target, post.source ?? "", post.jobs[0]!.failures].join("\u0000");
+      const group = groups.get(key);
+      if (group) group.push(post);
+      else groups.set(key, [post]);
+    }
+    for (const group of groups.values()) for (const batch of pack(group, most)) void sendPosts(batch);
   }
-  const isVisible = (posts: readonly Post[]): boolean => posts.some(({ jobs }) => jobs.some((job) => job.isVisible()));
-  const [seen, near] = [[] as Post[][], [] as Post[][]];
-  for (const batch of [...groups.values()].flatMap(pack)) (isVisible(batch) ? seen : near).push(batch);
-  for (const batch of [...seen, ...near]) void sendPosts(batch);
 }
 
 /** Puts short posts together, fewer of them after each failure, and leaves long ones alone. */
-function pack(posts: readonly Post[]): Post[][] {
+function pack(posts: readonly Post[], most: number): Post[][] {
   const { failures } = posts[0]!.jobs[0]!;
   const length = ({ texts }: Post): number => texts.join("").length;
   const batches: Post[][] = [];
@@ -329,10 +335,11 @@ function pack(posts: readonly Post[]): Post[][] {
   for (const post of posts) {
     const together = [...(shared ?? []), post];
     const fits =
-      together.length <= POSTS_PER_REQUEST >> failures &&
+      together.length <= most >> failures &&
       together.flatMap(({ texts }) => texts).length <= textsAfter(failures) &&
       together.reduce((sum, each) => sum + length(each), 0) <= MODEL_CHARS;
-    if (length(post) > LONG_POST_CHARS) batches.push([post]);
+    // Alone, so the short ones do not wait for it.
+    if (length(post) > MODEL_CHARS) batches.push([post]);
     else if (shared && fits) shared.push(post);
     else batches.push((shared = [post]));
   }
@@ -378,6 +385,10 @@ const isBadAnswer = (error: unknown): boolean =>
     String(error),
   );
 
+/** The engine could not take the request, whatever was in it; asking for less at a time can help. */
+export const isOverload = (error: unknown): boolean =>
+  /HTTP (429|50[234]|529)|rate.?limit|overload|too.?many.?requests|network request failed/i.test(String(error));
+
 interface StoredResult {
   t: string;
   s: string;
@@ -417,17 +428,32 @@ async function request(
   source: string | undefined,
   settings: Settings,
 ): Promise<TranslateResult[]> {
+  const cutsBefore = cuts;
   const results = await translateBatchInBackground({
     texts: [...texts],
     targetLanguage: target,
     preferredProvider: settings.preferredProvider,
     ...(source ? { sourceLanguage: source } : {}),
+  }).catch((error: unknown) => {
+    // Those sent together fail together, which is one sign of overload and not several.
+    if (cutsBefore === cuts && isOverload(error)) {
+      limit = Math.max(1, limit >> 1);
+      cuts += 1;
+    }
+    throw error;
   });
+  lastAnswerAt = Date.now();
+  if (cutsBefore === cuts) limit = Math.min(limit + 1, MAX_OPEN_REQUESTS);
   if (results.length !== texts.length) throw new Error("mismatched batch");
   return results;
 }
 
 let open = 0;
+/** How many may be open now: halved when the engine is overloaded, one more after each answer. */
+let limit = MAX_OPEN_REQUESTS;
+let cuts = 0;
+/** Tells that an engine which was too busy is back. */
+export let lastAnswerAt = 0;
 const waiting: { start: () => void; drop: () => void; isVisible: () => boolean }[] = [];
 
 /** Drops what has not been sent yet. */
@@ -460,7 +486,7 @@ function inTurn<T>(
 }
 
 function startNext(): void {
-  while (open < MAX_OPEN_REQUESTS && waiting.length > 0) {
+  while (open < limit && waiting.length > 0) {
     const visible = waiting.length > 1 ? waiting.findIndex(({ isVisible }) => isVisible()) : 0;
     waiting.splice(Math.max(visible, 0), 1)[0]!.start();
   }

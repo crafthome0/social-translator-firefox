@@ -12,7 +12,17 @@ import {
 import { keepAtEnd } from "./scroll";
 import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
 import { EDITOR_ATTRIBUTES, isBeingEdited, isEditable } from "./safety";
-import { dropWaiting, Dropped, forgetRequests, lookUp, translate, type Job, type Output } from "./translator";
+import {
+  dropWaiting,
+  Dropped,
+  forgetRequests,
+  isOverload,
+  lastAnswerAt,
+  lookUp,
+  translate,
+  type Job,
+  type Output,
+} from "./translator";
 import { discordAdapter } from "./platforms/discord";
 import { dismissNativeTranslation, readLangHint, sourceShown, xAdapter } from "./platforms/x";
 import { SITE_ADAPTERS } from "./platforms/sites";
@@ -40,6 +50,8 @@ const SCAN_DEBOUNCE_MS = 250;
 const NEAR_MARGIN = 1;
 const RETRY_BASE_MS = 5000;
 const RETRY_MAX_MS = 5 * 60_000;
+/** Over about ten minutes. */
+const MAX_TRIES = 8;
 
 let adapter: PlatformAdapter;
 let settings: Settings;
@@ -47,8 +59,15 @@ let settings: Settings;
 let replacements = new WeakMap<HTMLElement, Replacement>();
 /** The same replacements, listable, so undoing does not depend on finding targets again. */
 const live = new Map<WeakRef<Replacement>, TargetKind>();
-/** When a text that failed may be sent again, and how often it has failed. */
-let failures = new WeakMap<HTMLElement, { text: string; count: number; retryAt: number }>();
+interface Failure {
+  text: string;
+  tries: number;
+  /** The tries that were not refused for overload, so may have failed because of the text. */
+  refusals: number;
+  overload: boolean;
+  at: number;
+}
+let failures = new WeakMap<HTMLElement, Failure>();
 /** The user switched the whole page back to its original text. */
 let showingOriginal = false;
 
@@ -328,7 +347,7 @@ function replace(target: Target, insist: boolean): Replacement | null {
       });
   if (replacement.segments.length === 0) return null;
   const failed = failures.get(container);
-  if (!insist && failed?.text === textOf(replacement) && Date.now() < failed.retryAt) return null;
+  if (!insist && failed?.text === textOf(replacement) && !mayRetry(failed)) return null;
   replacements.set(container, replacement);
   live.set(new WeakRef(replacement), target.kind);
   return replacement;
@@ -382,7 +401,7 @@ async function retranslate(entries: readonly Entry[]): Promise<void> {
     failures: Math.max(
       ...entries.map(({ target, replacement }) => {
         const failed = failures.get(target.container);
-        return failed?.text === textOf(replacement) ? failed.count : 0;
+        return failed?.text === textOf(replacement) ? failed.refusals : 0;
       }),
     ),
     isWanted: () => entries.some(isCurrent),
@@ -405,7 +424,7 @@ async function retranslate(entries: readonly Entry[]): Promise<void> {
     for (const { target, replacement } of entries) {
       if (replacements.get(target.container) !== replacement) continue;
       replacements.delete(target.container);
-      if (!(error instanceof Dropped)) recordFailure(target.container, textOf(replacement));
+      if (!(error instanceof Dropped)) recordFailure(target.container, textOf(replacement), error);
     }
   } finally {
     // Guarantees the pending animation stops on every exit path.
@@ -428,11 +447,17 @@ function show(current: readonly Entry[], entries: readonly Entry[], outputs: rea
   syncControls();
 }
 
-function recordFailure(container: HTMLElement, text: string): void {
-  const last = failures.get(container);
-  const count = last?.text === text ? last.count + 1 : 1;
-  const delay = Math.min(RETRY_BASE_MS * 2 ** (count - 1), RETRY_MAX_MS);
-  failures.set(container, { text, count, retryAt: Date.now() + delay });
+function recordFailure(container: HTMLElement, text: string, error: unknown): void {
+  const failed = failures.get(container);
+  const { tries, refusals } = failed?.text === text ? failed : { tries: 0, refusals: 0 };
+  const overload = isOverload(error);
+  failures.set(container, { text, tries: tries + 1, refusals: refusals + (overload ? 0 : 1), overload, at: Date.now() });
+}
+
+/** Waits longer each time, then gives up, unless the engine was too busy and has answered since. */
+function mayRetry({ tries, overload, at }: Failure): boolean {
+  if (Date.now() < at + Math.min(RETRY_BASE_MS * 2 ** (tries - 1), RETRY_MAX_MS)) return false;
+  return tries < MAX_TRIES || (overload && lastAnswerAt > at);
 }
 
 void main();
