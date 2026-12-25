@@ -58,6 +58,10 @@ const LOGOS: Record<SiteId, string> = {
   qqnews: "logos/qqnews.png",
   // https://www.toutiao.com/ (its favicon)
   toutiao: "logos/toutiao.ico",
+  // https://weibo.com/favicon.ico
+  weibo: "logos/weibo.ico",
+  // https://tieba.baidu.com/favicon.ico
+  tieba: "logos/tieba.ico",
   // https://telegram.org/img/t_logo.svg
   telegram: "logos/telegram.svg",
   // https://apps.apple.com/cn/app/id414478124

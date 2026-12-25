@@ -14,6 +14,8 @@ export type SiteId =
   | "kook"
   | "qqnews"
   | "toutiao"
+  | "weibo"
+  | "tieba"
   | "telegram"
   | "weixin"
   | "mailru"
@@ -57,6 +59,24 @@ export const SITES: readonly SiteInfo[] = [
     id: "toutiao",
     label: "Toutiao",
     matches: ["https://www.toutiao.com/*", "https://m.toutiao.com/*"],
+    defaultEnabled: true,
+  },
+  {
+    id: "weibo",
+    label: "Weibo",
+    matches: [
+      "https://weibo.com/*",
+      "https://www.weibo.com/*",
+      "https://weibo.cn/*",
+      "https://www.weibo.cn/*",
+      "https://m.weibo.cn/*",
+    ],
+    defaultEnabled: true,
+  },
+  {
+    id: "tieba",
+    label: "Baidu Tieba",
+    matches: ["https://tieba.baidu.com/*"],
     defaultEnabled: true,
   },
   { id: "telegram", label: "Telegram Web", matches: ["https://web.telegram.org/*"], defaultEnabled: true },
