@@ -4,11 +4,11 @@
 
 ## English
 
-A browser extension that translates posts, messages, and documents inline on 19 sites. It supports four engines: Google web translation (default, no API key), Google Cloud Translation (your API key), any OpenAI-compatible API (base URL, key, model), and ChatGPT Codex via OAuth2 device login.
+A browser extension that translates posts, messages, documents, and interface text such as menus, tabs, and buttons inline on 19 sites. It supports four engines: Google web translation (default, no API key), Google Cloud Translation (your API key), any OpenAI-compatible API (base URL, key, model), and ChatGPT Codex via OAuth2 device login.
 
 ### Supported sites
 
-All 19 sites in the table below are on by default. Turn any site off in the popup; disabled sites and text kinds are left alone.
+All 19 sites in the table below are on by default. Turn any site off in the popup; disabled sites and text kinds are left alone. The **메뉴·버튼** kind translates menus, tabs, and buttons and is on by default.
 
 ### Translation mode
 
@@ -99,11 +99,11 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 
 ## 한국어
 
-19개 사이트의 글과 메시지를 원문 자리에서 번역하는 브라우저 확장 기능입니다. 번역 엔진은 Google 웹 번역(기본, 키 불필요), Google Cloud Translation(본인 API 키), OpenAI 호환 API(기본 URL, 키, 모델), ChatGPT Codex(OAuth2 기기 로그인)를 지원합니다.
+19개 사이트의 글과 메시지, 문서, 메뉴·탭·버튼 같은 화면 글자를 원문 자리에서 번역하는 브라우저 확장 기능입니다. 번역 엔진은 Google 웹 번역(기본, 키 불필요), Google Cloud Translation(본인 API 키), OpenAI 호환 API(기본 URL, 키, 모델), ChatGPT Codex(OAuth2 기기 로그인)를 지원합니다.
 
 ### 지원 사이트
 
-아래 표의 19개 사이트 모두 기본 켜짐입니다. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다.
+아래 표의 19개 사이트 모두 기본 켜짐입니다. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다. **메뉴·버튼** 종류는 메뉴·탭·버튼 글자를 번역하며 기본 켜짐입니다.
 
 ### 번역 방식
 

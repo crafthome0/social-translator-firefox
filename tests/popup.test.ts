@@ -225,6 +225,71 @@ test("site bulk buttons change all checkboxes with one save and keep concurrent 
   await run(`localStorage.clear()`);
 });
 
+test("offers a 메뉴·버튼 kind checkbox in the existing row style and saves it", async () => {
+  await resetAll();
+  await run(`localStorage.setItem("sync:settings", JSON.stringify({ settings: { kinds: { posts: false } } }))`);
+  await open();
+  const row = await run<{
+    label: string;
+    type: string;
+    checked: boolean;
+    inKinds: boolean;
+    sameShape: boolean;
+    sameStyle: boolean;
+  }>(`(() => {
+    const box = document.getElementById("kind-menus");
+    const row = box?.closest("label");
+    const existingRow = document.getElementById("kind-posts")?.closest("label");
+    const style = row && getComputedStyle(row);
+    const existing = existingRow && getComputedStyle(existingRow);
+    return {
+      label: row?.querySelector("span")?.textContent,
+      type: box?.type,
+      checked: box?.checked,
+      inKinds: Boolean(row?.closest("#section-kinds")),
+      sameShape: Boolean(row) && row.children.length === 2 && row.children[0].tagName === "SPAN" && row.children[1] === box,
+      sameStyle: Boolean(style && existing) && ["display", "justifyContent", "alignItems", "gap", "marginBottom", "fontSize"].every(
+        (key) => style[key] === existing[key],
+      ),
+    };
+  })()`);
+  expect(row).toEqual({
+    label: "메뉴·버튼",
+    type: "checkbox",
+    checked: true,
+    inKinds: true,
+    sameShape: true,
+    sameStyle: true,
+  });
+  expect(await run<boolean>(`document.getElementById("kind-posts").checked`)).toBe(false);
+
+  await run(`(() => {
+    const box = document.getElementById("kind-menus");
+    box.checked = false;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await run(`(async () => {
+    while (true) {
+      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+      if (stored?.kinds?.menus === false) break;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  const saved = await run<Record<string, boolean>>(
+    `JSON.parse(localStorage.getItem("sync:settings")).settings.kinds`,
+  );
+  expect(saved).toEqual({
+    posts: false,
+    bios: true,
+    names: false,
+    channelNames: true,
+    hashtags: true,
+    menus: false,
+    codeBlocks: false,
+  });
+  await resetAll();
+});
+
 test("sections fold and stay as the user left them", async () => {
   await open();
   expect(await visible()).toEqual([true, true, true]);

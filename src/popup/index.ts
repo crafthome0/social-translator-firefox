@@ -123,6 +123,7 @@ const kindBios = el<HTMLInputElement>("kind-bios");
 const kindNames = el<HTMLInputElement>("kind-names");
 const kindChannels = el<HTMLInputElement>("kind-channels");
 const kindHashtags = el<HTMLInputElement>("kind-hashtags");
+const kindMenus = el<HTMLInputElement>("kind-menus");
 const kindCode = el<HTMLInputElement>("kind-code");
 const showToggle = el<HTMLInputElement>("show-toggle");
 const overrideNative = el<HTMLInputElement>("override-native");
@@ -165,6 +166,7 @@ kindBios.checked = settings.kinds.bios;
 kindNames.checked = settings.kinds.names;
 kindChannels.checked = settings.kinds.channelNames;
 kindHashtags.checked = settings.kinds.hashtags;
+kindMenus.checked = settings.kinds.menus;
 kindCode.checked = settings.kinds.codeBlocks;
 showToggle.checked = settings.showToggle;
 overrideNative.checked = settings.overrideNative;
@@ -541,12 +543,12 @@ const persistKinds = (): void => {
       names: kindNames.checked,
       channelNames: kindChannels.checked,
       hashtags: kindHashtags.checked,
-      menus: settings.kinds.menus,
+      menus: kindMenus.checked,
       codeBlocks: kindCode.checked,
     },
   });
 };
-for (const box of [kindPosts, kindBios, kindNames, kindChannels, kindHashtags, kindCode]) {
+for (const box of [kindPosts, kindBios, kindNames, kindChannels, kindHashtags, kindMenus, kindCode]) {
   box.addEventListener("change", persistKinds);
 }
 showToggle.addEventListener("change", () => void persist({ showToggle: showToggle.checked }));
