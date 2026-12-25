@@ -126,6 +126,52 @@ export const FIXTURES: Fixture[] = [
   },
   {
     id: "tieba",
+    url: "https://tieba.baidu.com/f?kw=%E7%A4%BA%E4%BE%8B",
+    evidence: "seen",
+    html: `<form class="search-mid"><div class="frs-search-tag"><div class="forum-name"><span class="forum-name-main">搜索框里的</span><span class="forum-name-suffix">吧</span></div></div></form>
+      <div class="list-item"><a class="forum-card-wrapper"><div class="name-info"><div class="forum-name">左边示例</div><div class="forum-suffix">吧</div></div></a></div>
+      <div class="top-thread-card"><a class="top-thread-card-item"><div class="thread-title"><div class="text-folding-container"><span><span class="thread-tag">置顶</span></span><span><span>示例活动现在开始</span></span></div></div>
+        <div class="thread-content tb-richtext"><span class="text">编写的活动说明</span><span class="clamp-char">...<span>全文</span></span></div></a></div>
+      <div class="virtual-list-item"><div class="thread-card"><a class="thread-content-link"><div class="head-line"><a class="head-name">测试用户壬</a><div class="desc-info">回复于1小时前</div></div>
+        <div class="thread-link-zone"><div class="thread-title"><div class="tb-richtext title-richtext"><!----><span class="title-prefix">求助</span><span class="text">示例提问的标题</span><!----></div></div>
+        <div class="thread-content"><div class="tb-richtext"><span class="text">示例提问的正文</span></div></div></div></a><div class="action-bar-container"><span class="action-number">分享</span></div></div></div>
+      <div class="frs-sidebar"><p class="intro-title">示例吧的简介</p><div class="forum-intro"><div class="expand-btn"><span>...<span class="btn-text">展开</span></span></div><span class="intro-content"><span>示例吧的详细介绍</span></span></div>
+        <div class="owner-list"><a class="forum-card-wrapper"><div class="forum-name">测试吧主癸</div></a></div><p class="rule-content">第一条示例规定</p></div>`,
+    sent: ["左边示例", "置顶", "示例活动现在开始", "编写的活动说明", "求助", "示例提问的标题", "示例提问的正文", "示例吧的简介", "示例吧的详细介绍", "第一条示例规定"],
+  },
+  {
+    id: "tieba",
+    url: "https://tieba.baidu.com/p/10000001",
+    evidence: "seen",
+    html: `<div class="image-text"><div class="pb-title-wrap"><span class="pb-title"><!----> 示例贴子的大标题 </span></div><div class="pb-content-wrap"><div class="richtext-item"><span class="pb-text-wrapper"><span>楼主编写的正文</span><div></div><span>正文的第二行</span></span></div></div></div>
+      <div class="virtual-list-item"><div class="pb-comment-item"><div class="head-info"><a class="head-name"> 测试用户子 </a></div><div class="comment-content"><div class="pb-rich-text"><div class="pb-content-item"><span class="pb-text-wrapper text"><span>编写的一条回复</span></span></div></div>
+        <div class="comment-desc-left"><span>第3楼</span></div><div class="lzl-wrapper"><div class="pb-lzl-item"><div class="pb-content-item"><span class="pb-text-wrapper text"><span>答复</span></span><a class="pb-at">测试用户丑</a><span class="pb-text-wrapper text"><span>：编写的楼中楼</span></span></div></div></div></div></div></div>
+      <div class="reply-area"><div contenteditable="true"><span class="pb-text-wrapper">正在写的回复</span></div></div>
+      <div class="enter-forum-content"><p class="forum-des">编写的吧简介</p></div>`,
+    sent: ["示例贴子的大标题", "楼主编写的正文", "正文的第二行", "编写的一条回复", "答复", "：编写的楼中楼", "编写的吧简介"],
+  },
+  {
+    id: "tieba",
+    url: "https://tieba.baidu.com/f/search/res?qw=%E7%A4%BA%E4%BE%8B",
+    evidence: "seen",
+    html: `<div class="thread-content"><div class="threadcardclass"><div class="thread-card-top"><div class="forum-name"><span class="forum-name-text">搜到的<font class="tb-highlight">示例</font>讨论吧</span></div><span class="forum-attention user">测试用户寅</span><span>发布于 2026-01-02</span></div>
+        <div class="title-content-wrap"><div class="title-wrap"><span>搜到的贴子标题</span></div><div class="abstract-wrap"><span>搜到的贴子摘要</span></div></div></div></div>
+      <div class="topic-info"><div class="topic-index"><span class="number">4</span></div><div class="topic-name">编写的热门话题</div></div>
+      <a class="hot-thread"><span class="thread-title">编写的热门贴子</span></a>`,
+    sent: ["搜到的", "示例", "讨论吧", "搜到的贴子标题", "搜到的贴子摘要", "编写的热门话题", "编写的热门贴子"],
+  },
+  {
+    id: "tieba",
+    url: "https://tieba.baidu.com/home/main?id=1",
+    evidence: "seen",
+    html: `<div class="user-info"><div class="head-name">测试用户卯</div><span class="uid">ID 100000001</span></div>
+      <div class="thread-card"><a class="thread-card-content"><div class="thread-title"><span class="tip">求助</span><span class="title-text">主页贴子的标题</span></div><div class="thread-content"><div class="tb-richtext"><span class="text">主页贴子的正文</span></div></div></a>
+        <a class="forum-source"><span class="from">发表于：</span><span class="forum">来源示例</span><span>吧</span></a></div>
+      <div class="user-intro"><div class="text-folding-container"><span class="text-content">编写的个人简介</span></div></div>`,
+    sent: ["求助", "主页贴子的标题", "主页贴子的正文", "来源示例", "编写的个人简介"],
+  },
+  {
+    id: "tieba",
     url: "https://tieba.baidu.com/p/1",
     evidence: "guess",
     html: `<h3 class="core_title_txt">大家怎么看这件事</h3><div class="p_author_name">楼主大人</div><div class="d_post_content">我觉得还不错</div><span class="lzl_content_main">同意楼上说的</span>`,

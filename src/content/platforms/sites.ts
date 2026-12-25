@@ -107,16 +107,25 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     id: "tieba",
     hosts: ["tieba.baidu.com"],
     rules: [
-      // Seen: a hot-topic page and its list of threads.
+      // Seen: a hot-topic page and its list of threads, still in the earlier design.
       { kind: "post", selector: ".topic-title, .topic-desc, .thread-item .title, .thread-item .content" },
-      { kind: "channel", selector: ".thread-item .forum-name" },
       { kind: "name", selector: ".thread-item .author-info a, .thread-item .last-username a" },
-      // Guess: a forum's thread list, and a thread with its replies. Both, like the front
-      // page, answered with a puzzle to solve.
+      // Seen in the new design: threads on the front page, in a forum and on a profile, and hot topics.
+      { kind: "post", selector: ".thread-title, .tb-richtext, .topic-name, .activity-title, .activity-abstract" },
+      // Seen: a thread with its replies, and search results.
+      { kind: "post", selector: ".pb-title, .pb-text-wrapper" },
+      { kind: "post", selector: ".title-content-wrap > .title-wrap, .title-content-wrap > .abstract-wrap" },
+      // Seen: what a forum or a user says about itself.
+      { kind: "bio", selector: ".intro-title, .intro-content, .rule-content, .forum-des, .user-intro .text-content" },
+      // A forum's moderators are listed in the same markup as forums are.
+      { kind: "channel", selector: ".forum-name:not(form *, .bar-owner *, .owner-list *), .forum-source .forum" },
+      { kind: "name", selector: ".head-name, .forum-attention.user, :is(.bar-owner, .owner-list) .forum-name" },
+      // Guess: the earlier design of a forum's thread list, and of a thread with its replies.
       { kind: "post", selector: "a.j_th_tit, .threadlist_abs" },
       { kind: "post", selector: ".core_title_txt, .d_post_content, .lzl_content_main" },
       { kind: "name", selector: ".frs-author-name, .p_author_name" },
     ],
+    ignore: ".clamp-char, .expand-btn",
   }),
   defineSite({
     id: "niconico",
