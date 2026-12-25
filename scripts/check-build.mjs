@@ -77,6 +77,14 @@ for (const dir of ["dist/firefox", "dist/chrome"]) {
   }
 }
 
+// Site logos ship inside the package and are never loaded from the network.
+for (const dir of ["dist/firefox", "dist/chrome"]) {
+  const logos = new Set((await readFile(`${dir}/popup.js`, "utf8")).match(/logos\/[a-z]+\.(?:svg|png|ico)/g));
+  assert.equal(logos.size, 14, `${dir}: one logo per site`);
+  for (const logo of logos) assert.ok((await readFile(`${dir}/${logo}`)).length > 0, `${dir}: ${logo}`);
+  assert.doesNotMatch(await readFile(`${dir}/popup.html`, "utf8"), /(?:src|href)="(?:https?:)?\/\//, `${dir}: remote asset`);
+}
+
 function makeRuntime(apiName) {
   let listener;
   const runtime = {

@@ -3,7 +3,7 @@ import { clearCache, pruneCache, readCacheStats } from "../lib/cache";
 import { codexLoginStart, codexLogout, codexStatus } from "../lib/messages";
 import { loadSecrets, saveSecrets } from "../lib/secrets";
 import { isTranslateMode, loadSettings, saveSettings, type Settings } from "../lib/settings";
-import { SITES, SITE_MATCHES } from "../lib/sites";
+import { SITES, SITE_MATCHES, type SiteId } from "../lib/sites";
 import { CODEX_ORIGINS, type CodexStatus } from "../lib/translate/codex-auth";
 import { originPattern } from "../lib/translate/endpoint";
 import type { ProviderId } from "../lib/translate/types";
@@ -21,6 +21,42 @@ const LANGUAGES: readonly [code: string, label: string][] = [
   ["sl", "Slovenščina"], ["lt", "Lietuvių"], ["bn", "বাংলা"], ["ta", "தமிழ்"],
   ["te", "తెలుగు"], ["kn", "ಕನ್ನಡ"], ["mr", "मराठी"],
 ];
+
+/**
+ * Each service's own mark, unmodified, from the address beside it. X's and Weixin's
+ * logos come in one colour that vanishes on a dark or light popup, so those two are
+ * the app icons from the App Store.
+ */
+const LOGOS: Record<SiteId, string> = {
+  // https://discord.com/branding
+  discord: "logos/discord.svg",
+  // https://apps.apple.com/us/app/x/id333903271
+  x: "logos/x.png",
+  // https://www.douyin.com/favicon.ico
+  douyin: "logos/douyin.ico",
+  // https://www.rednote.com/ (its favicon)
+  xiaohongshu: "logos/xiaohongshu.ico",
+  // https://www.bilibili.com/favicon.ico
+  bilibili: "logos/bilibili.ico",
+  // https://www.kookapp.cn/favicon.ico
+  kook: "logos/kook.ico",
+  // https://mat1.gtimg.com/qqcdn/qqindex2021/favicon.ico
+  qqnews: "logos/qqnews.png",
+  // https://www.toutiao.com/ (its favicon)
+  toutiao: "logos/toutiao.ico",
+  // https://telegram.org/img/t_logo.svg
+  telegram: "logos/telegram.svg",
+  // https://apps.apple.com/cn/app/id414478124
+  weixin: "logos/weixin.png",
+  // https://imgs2.imgsmail.ru/static/logo/rebranding/logo_favicon.png
+  mailru: "logos/mailru.png",
+  // https://vk.ru/images/mobile/icons/vk_logo_color_32_2x.png
+  vk: "logos/vk.png",
+  // https://docs.idqqimg.com/tim/docs/desktop/favicon.ico
+  tencentdocs: "logos/tencentdocs.ico",
+  // https://www.notion.com/front-static/shared/logos/block-sticker-v3.svg
+  notion: "logos/notion.svg",
+};
 
 function el<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -91,6 +127,7 @@ let codexVerifyUrl = "";
 
 buildSourceRows();
 buildSiteRows();
+await restoreSections();
 syncSourceUi();
 syncProviderUi();
 
@@ -136,6 +173,9 @@ function buildSourceRows(): void {
 function buildSiteRows(): void {
   for (const site of SITES) {
     const row = document.createElement("label");
+    const logo = document.createElement("img");
+    logo.src = LOGOS[site.id];
+    logo.alt = "";
     const name = document.createElement("span");
     name.textContent = site.label;
     const box = document.createElement("input");
@@ -148,8 +188,28 @@ function buildSiteRows(): void {
         await saveSettings({ perSite: { ...current.perSite, [site.id]: box.checked } });
       })();
     });
-    row.append(name, box);
+    row.append(logo, name, box);
     siteList.append(row);
+  }
+}
+
+/** Folds the sections the user left folded, and remembers each change on this device. */
+async function restoreSections(): Promise<void> {
+  const KEY = "foldedSections";
+  const stored: unknown = (await ext().storage.local.get(KEY))[KEY];
+  const folded = new Set<unknown>(Array.isArray(stored) ? stored : []);
+  for (const button of document.querySelectorAll<HTMLButtonElement>("legend button")) {
+    const id = button.getAttribute("aria-controls") ?? "";
+    const show = (): void => {
+      el(id).hidden = folded.has(id);
+      button.setAttribute("aria-expanded", String(!folded.has(id)));
+    };
+    show();
+    button.addEventListener("click", () => {
+      if (!folded.delete(id)) folded.add(id);
+      show();
+      void ext().storage.local.set({ [KEY]: [...folded] });
+    });
   }
 }
 

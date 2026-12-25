@@ -16,6 +16,10 @@
       select, input[type="text"], input[type="password"] { flex: 1; min-width: 0; }
       fieldset { margin: 0 0 12px; padding: 8px 10px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 6px; }
       legend { padding: 0 4px; opacity: 0.7; }
+      legend button { all: unset; cursor: pointer; }
+      legend button::after { content: " ▾" / ""; }
+      legend button[aria-expanded="false"]::after { content: " ▸" / ""; }
+      legend button:focus-visible { outline: 2px solid; outline-offset: 2px; }
       button { width: 100%; padding: 7px; margin-bottom: 6px; cursor: pointer; }
       #status { margin-top: 10px; font-size: 12px; opacity: 0.75; white-space: pre-wrap; }
       #google-key-row[hidden] { display: none; }
@@ -24,6 +28,8 @@
       #source-list label { margin-bottom: 6px; }
       #source-list select { flex: 0 0 108px; }
       #site-list label { margin-bottom: 6px; }
+      #site-list img { width: 16px; height: 16px; object-fit: contain; }
+      #site-list span { flex: 1; }
       .lang-row { display: flex; align-items: center; gap: 6px; }
       .lang-row input[type="checkbox"] { margin: 0; }
       .lang-row span { flex: 1; }
@@ -83,29 +89,33 @@
     </fieldset>
 
     <fieldset>
-      <legend>번역 범위</legend>
-      <label><span>게시물 · 메시지</span><input id="kind-posts" type="checkbox" /></label>
-      <label><span>소개글 · 위치</span><input id="kind-bios" type="checkbox" /></label>
-      <label><span>사용자 이름 · 닉네임</span><input id="kind-names" type="checkbox" /></label>
-      <label><span>채널 · 스레드 이름</span><input id="kind-channels" type="checkbox" /></label>
-      <label><span>해시태그</span><input id="kind-hashtags" type="checkbox" /></label>
-      <label><span>코드 블록 안 텍스트</span><input id="kind-code" type="checkbox" /></label>
-      <label><span>원문 보기 버튼 표시</span><input id="show-toggle" type="checkbox" /></label>
-      <label><span>X 자체 번역 대신 사용</span><input id="override-native" type="checkbox" /></label>
+      <legend><button type="button" aria-expanded="true" aria-controls="section-kinds">번역 범위</button></legend>
+      <div id="section-kinds">
+        <label><span>게시물 · 메시지</span><input id="kind-posts" type="checkbox" /></label>
+        <label><span>소개글 · 위치</span><input id="kind-bios" type="checkbox" /></label>
+        <label><span>사용자 이름 · 닉네임</span><input id="kind-names" type="checkbox" /></label>
+        <label><span>채널 · 스레드 이름</span><input id="kind-channels" type="checkbox" /></label>
+        <label><span>해시태그</span><input id="kind-hashtags" type="checkbox" /></label>
+        <label><span>코드 블록 안 텍스트</span><input id="kind-code" type="checkbox" /></label>
+        <label><span>원문 보기 버튼 표시</span><input id="show-toggle" type="checkbox" /></label>
+        <label><span>X 자체 번역 대신 사용</span><input id="override-native" type="checkbox" /></label>
+      </div>
     </fieldset>
 
     <fieldset>
-      <legend>원본 언어</legend>
-      <label><span>모든 언어 (자동)</span><input id="source-auto" type="checkbox" /></label>
-      <div id="source-list"></div>
-      <p class="hint">
-        자동이면 내 언어를 뺀 모든 언어를 번역합니다. 끄면 선택한 언어만 번역하고,
-        언어별로 다른 번역 언어를 지정할 수 있습니다.
-      </p>
+      <legend><button type="button" aria-expanded="true" aria-controls="section-sources">원본 언어</button></legend>
+      <div id="section-sources">
+        <label><span>모든 언어 (자동)</span><input id="source-auto" type="checkbox" /></label>
+        <div id="source-list"></div>
+        <p class="hint">
+          자동이면 내 언어를 뺀 모든 언어를 번역합니다. 끄면 선택한 언어만 번역하고,
+          언어별로 다른 번역 언어를 지정할 수 있습니다.
+        </p>
+      </div>
     </fieldset>
 
     <fieldset>
-      <legend>사이트</legend>
+      <legend><button type="button" aria-expanded="true" aria-controls="site-list">사이트</button></legend>
       <div id="site-list"></div>
     </fieldset>
 
