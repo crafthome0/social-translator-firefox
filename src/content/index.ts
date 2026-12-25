@@ -43,12 +43,20 @@ const live = new Set<WeakRef<Replacement>>();
 
 /** The user switched the whole page back to its original text. */
 let showingOriginal = false;
+/** When a text that failed may be sent again, and how often it has failed. */
+let failures = new WeakMap<HTMLElement, { text: string; count: number; retryAt: number }>();
+const RETRY_BASE_MS = 5000;
+const RETRY_MAX_MS = 5 * 60_000;
 /** Redraws the page-wide buttons; set once settings are loaded. */
 let syncControls = (): void => {};
 
 async function main(): Promise<void> {
   const matched = ADAPTERS.find((candidate) => candidate.matches(new URL(location.href)));
-  if (!matched) return;
+  if (!matched) {
+    // Discord opens on /login or /app and moves to a channel without a page load.
+    setTimeout(() => void main(), SWEEP_INTERVAL_MS);
+    return;
+  }
   const adapter: PlatformAdapter = matched;
 
   installStyles();
@@ -74,13 +82,11 @@ async function main(): Promise<void> {
     if (!isActive(settings, adapter)) return setControls([]);
     const translated = [...live].some((ref) => ref.deref()?.isApplied());
     setControls([
-      ...(settings.translateMode === "manual" ? [{ title: "화면 번역", onClick: translatePage }] : []),
-      ...(hasPageToggle && settings.showToggle && (translated || showingOriginal)
-        ? [
-            showingOriginal
-              ? { title: TRANSLATION_TITLE, onClick: translatePage }
-              : { title: ORIGINAL_TITLE, onClick: showOriginalPage },
-          ]
+      ...(settings.translateMode === "manual" || showingOriginal
+        ? [{ title: TRANSLATION_TITLE, onClick: translatePage }]
+        : []),
+      ...(hasPageToggle && settings.showToggle && translated
+        ? [{ title: ORIGINAL_TITLE, onClick: showOriginalPage }]
         : []),
     ]);
   };
@@ -90,6 +96,9 @@ async function main(): Promise<void> {
     const hashtagsChanged =
       settings.kinds.hashtags !== next.kinds.hashtags ||
       settings.kinds.codeBlocks !== next.kinds.codeBlocks;
+    if (settings.translateMode !== next.translateMode) showingOriginal = false;
+    // The change may be the fix, such as a corrected key or another engine.
+    failures = new WeakMap();
     settings = next;
     setToggleVisible(settings.showToggle);
     setHashtagsEnabled(settings.kinds.hashtags);
@@ -110,12 +119,19 @@ async function main(): Promise<void> {
     queueScan();
   });
 
+  let scannedUrl = location.href;
   let scanQueued: ReturnType<typeof setTimeout> | undefined;
   function queueScan(): void {
     // Not restarted by later mutations: a page that never goes quiet, such as a
     // live comment stream, would otherwise postpone the scan forever.
     scanQueued ??= setTimeout(() => {
       scanQueued = undefined;
+      // "Show original" was about the screen the user has now left.
+      if (scannedUrl !== location.href && showingOriginal) {
+        showingOriginal = false;
+        syncControls();
+      }
+      scannedUrl = location.href;
       void scan(adapter, settings);
     }, SCAN_DEBOUNCE_MS);
   }
@@ -199,6 +215,8 @@ async function scan(adapter: PlatformAdapter, settings: Settings, pressed = fals
       replacements.delete(target.container);
       continue;
     }
+    const failed = failures.get(target.container);
+    if (!pressed && failed?.text === replacement.segments.join("\n") && Date.now() < failed.retryAt) continue;
     replacements.set(target.container, replacement);
     live.add(new WeakRef(replacement));
     replacement.markPending();
@@ -314,8 +332,15 @@ async function retranslate(
     syncControls();
   } catch {
     // A failed translation leaves the original text visible, which is the correct
-    // fallback for a page the user is reading. Pressing again has to retry it.
-    if (settings.translateMode === "manual") replacements.delete(target.container);
+    // fallback for a page the user is reading. Forgetting it lets the next sweep, or
+    // the next press, try again; waiting longer each time spares a failing engine.
+    if (replacements.get(target.container) !== replacement) return;
+    replacements.delete(target.container);
+    const text = replacement.segments.join("\n");
+    const last = failures.get(target.container);
+    const count = last?.text === text ? last.count + 1 : 1;
+    const delay = Math.min(RETRY_BASE_MS * 2 ** (count - 1), RETRY_MAX_MS);
+    failures.set(target.container, { text, count, retryAt: Date.now() + delay });
   } finally {
     if (!applied) replacement.clearPending();
   }

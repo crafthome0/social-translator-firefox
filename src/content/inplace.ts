@@ -242,12 +242,14 @@ export function createReplacement(
 ): Replacement {
   const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
+  let reverted = false;
   let showingOriginal = false;
   let toggle: HTMLButtonElement | null = null;
 
   const write = (values: readonly string[]): void => {
     nodes.forEach((node, index) => {
-      if (isEditable(node)) return;
+      // Only over the text that was translated, never over what the site wrote since.
+      if (isEditable(node) || node.data !== originals[index]) return;
       node.data = values[index] ?? node.data;
     });
   };
@@ -374,6 +376,8 @@ export function createReplacement(
       body.removeAttribute(PENDING_ATTR);
       // The block may have become an editor while the request was in flight.
       if (isEditable(body)) return;
+      // Or been expanded: left alone, it is stale and the next scan takes all of it.
+      if (nodes.some((node, index) => node.data !== originals[index])) return;
       const next = rebuild(translations);
       applied = next;
       // A translation identical to the source is not worth a toggle.
@@ -390,7 +394,7 @@ export function createReplacement(
     isApplied: () => applied !== null && body.isConnected,
 
     isStale() {
-      if (!body.isConnected) return true;
+      if (reverted || !body.isConnected) return true;
       // Text nodes are captured once; if the element now has different ones, the
       // post was expanded or re-rendered and this replacement no longer describes it.
       const live = collectTranslatableTextNodes(body, options);
@@ -408,6 +412,7 @@ export function createReplacement(
 
     revert() {
       restore();
+      reverted = true;
       liveBodies.delete(body);
       applied = null;
       showingOriginal = false;

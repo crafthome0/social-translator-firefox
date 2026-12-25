@@ -47,13 +47,17 @@ export async function openPage(
     entrypoints: [ENTRY],
     target: "browser",
     format: "iife",
-    define: { "location.href": JSON.stringify(url) },
+    define: { "location.href": "fakeLocation.href" },
   });
   const script = await built.outputs[0]!.text();
   const view = new WebView({ width: 1200, height: 900 });
   await view.navigate("data:text/html,<!doctype html><title>fixture</title>");
   const run = <T>(expression: string) => view.evaluate(expression) as Promise<T>;
   await run(`(async () => {
+    // The 3 s sweep, ten times faster.
+    const interval = window.setInterval;
+    window.setInterval = (callback, delay) => interval(callback, delay / 10);
+    window.fakeLocation = { href: ${JSON.stringify(url)} };
     document.body.setHTMLUnsafe(${JSON.stringify(html)});
     window.initialHtml = document.body.innerHTML;
     // Every node including shadow trees, with each element's attributes.
@@ -106,8 +110,8 @@ export async function openPage(
       runtime: {
         onMessage: { addListener() {} },
         sendMessage: async ({ texts }) => {
-          if (window.failing) return { ok: false, error: "fake failure" };
           sentTexts.push(...texts);
+          if (window.failing) return { ok: false, error: "fake failure" };
           await new Promise((done) => setTimeout(done, ${options.replyDelay ?? 0}));
           return { ok: true, value: texts.map((text) => ({ translated: "번역:" + text, sourceLanguage: "xx", provider: "google-free" })) };
         },

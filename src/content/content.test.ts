@@ -229,45 +229,220 @@ describe("editable documents", () => {
   });
 });
 
-describe("translate only when pressed", () => {
+/** The fixture's page again with other words, as a feed or a next screen would bring. */
+const again = (html: string, sent: string[], mark: string) =>
+  sent.reduce((page, text) => page.replace(text, text + mark), html).replace(/(chat-messages-1-|message-content-)/g, `$1${mark.length}0`);
+const all = (texts: string[]) => [...texts].sort();
+/** Discord and X have one list, so a new post joins it; elsewhere it goes at the end. */
+const append = (html: string) =>
+  `(() => {
+    const item = document.createElement("div");
+    item.setHTMLUnsafe(${JSON.stringify(html)});
+    const list = '[data-list-id="chat-messages"], [data-testid="primaryColumn"]';
+    const fresh = item.querySelector(list);
+    if (fresh) document.querySelector(list).append(...fresh.childNodes);
+    else document.body.append(item);
+    document.documentElement.scrollTop = 1e6;
+  })()`;
+const settle = () => page.run(`(async () => { ${SETTLE} })()`);
+/** Outlasts the periodic sweep, which is what catches changes with no DOM event. */
+const sweep = () => page.run(`new Promise((done) => setTimeout(done, 900))`);
+
+describe("auto mode leaves nothing to press", () => {
+  for (const { id, url, html, sent } of FIXTURES) {
+    test(`${id}: new, expanded and next-screen text ${url}`, async () => {
+      page = await openPage(url, html);
+      const seen = [...sent];
+      expect(all(await page.sent())).toEqual(all(seen));
+
+      await page.run(append(again(html, sent, "新")));
+      await settle();
+      seen.push(...sent.map((text) => text + "新"));
+      expect(all(await page.sent())).toEqual(all(seen));
+
+      // "Show more" that grows the very same text node, which fires no childList event.
+      const grown = `${sent[0]}还有更多`;
+      await page.run(`(() => {
+        const { node } = initialTree.find(({ node, text }) => node.nodeType === 3 && text.includes(${JSON.stringify(sent[0])}));
+        node.data = ${JSON.stringify(grown)};
+        document.documentElement.scrollTop = 0;
+      })()`);
+      await sweep();
+      expect(await page.sent()).toContain(grown);
+
+      // Another screen of the same single-page app.
+      await page.run(`(() => {
+        fakeLocation.href = new URL("?next", fakeLocation.href).href;
+        document.body.setHTMLUnsafe(${JSON.stringify(again(html, sent, "下一页"))});
+      })()`);
+      await sweep();
+      expect(await page.sent()).toEqual(expect.arrayContaining(sent.map((text) => text + "下一页")));
+      expect(await page.buttons()).not.toContain("번역 보기");
+    }, 15_000);
+  }
+
+  test("text expanded while its translation was on the way", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { replyDelay: 600 });
+    await page.run(`post.firstChild.data = "珍贵画面，全文在此"`);
+    await sweep();
+    await settle();
+    expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面，全文在此");
+    await page.run("changeSettings({ enabled: false })");
+    expect(await page.run<string>("post.textContent")).toBe("珍贵画面，全文在此");
+  }, 15_000);
+
+  test("a failure is retried by itself, less and less often", async () => {
+    page = await openPage(PUBLIC, "");
+    const after = (ms: number) =>
+      page.run(`(async () => { Date.now = ((now) => () => now + ${ms})(Date.now()); document.body.append(document.createElement("i")); ${SETTLE} })()`);
+    await page.run(`window.failing = true, ${append(post("珍贵画面"))}`);
+    await settle();
+    await after(1000);
+    expect(await page.sent()).toHaveLength(1);
+    await after(5000);
+    expect(await page.sent()).toHaveLength(2);
+    await after(6000);
+    expect(await page.sent()).toHaveLength(2);
+    await page.run("window.failing = false");
+    await after(5000);
+    expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面");
+  });
+
+  test("fixing the engine's settings retries at once", async () => {
+    page = await openPage(PUBLIC, "");
+    await page.run(`window.failing = true, ${append(post("珍贵画面"))}`);
+    await settle();
+    await page.run(`window.failing = false, changeSettings({ openaiModel: "other" })`);
+    await settle();
+    expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面");
+  });
+
+  test("Discord entered from its login page", async () => {
+    page = await openPage("https://discord.com/login", `<ol><li id="chat-messages-1-2"><div id="message-content-2">你好朋友们</div></li></ol>`);
+    expect(await page.sent()).toEqual([]);
+    await page.run(`fakeLocation.href = "https://discord.com/channels/1/2"`);
+    await page.run(`new Promise((done) => setTimeout(done, 3800))`);
+    expect(await page.sent()).toEqual(["你好朋友们"]);
+  }, 15_000);
+
+  test("asking for the original lasts until the next screen", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"));
+    await page.press("원문 보기");
+    await page.run(append(post("第二条")));
+    await settle();
+    expect(await page.sent()).toEqual(["珍贵画面"]);
+    expect(await page.buttons()).toEqual(["번역 보기"]);
+    await page.run(`fakeLocation.href = "https://www.toutiao.com/article/2/"`);
+    await page.run(append(post("第三条")));
+    await settle();
+    expect(all(await page.sent())).toEqual(all(["珍贵画面", "第二条", "第三条"]));
+    expect(await page.buttons()).toEqual(["원문 보기"]);
+  });
+
+  test("sites and kinds the user turned off stay off", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { settings: { perSite: { toutiao: false } } });
+    expect(await page.sent()).toEqual([]);
+    page.close();
+    page = await openPage(PUBLIC, post("珍贵画面"), { settings: { kinds: { posts: false } } });
+    expect(await page.sent()).toEqual([]);
+  });
+});
+
+describe("manual mode sends nothing until pressed", () => {
   const manual = { settings: { translateMode: "manual" } };
 
+  for (const { id, url, html, sent } of FIXTURES) {
+    test(`${id} ${url}`, async () => {
+      page = await openPage(url, html, manual);
+      await page.run(append(again(html, sent, "新")));
+      await page.run(`document.documentElement.scrollTop = 0, fakeLocation.href = new URL("?next", fakeLocation.href).href`);
+      await sweep();
+      expect(await page.sent()).toEqual([]);
+      expect(await page.buttons()).toEqual(["번역 보기"]);
+
+      await page.press("번역 보기");
+      const pressed = await page.sent();
+      expect(pressed).toEqual(expect.arrayContaining(sent));
+
+      await page.run(append(again(html, sent, "以后")));
+      await sweep();
+      expect(await page.sent()).toEqual(pressed);
+    }, 15_000);
+  }
+
   for (const url of [PUBLIC, "https://notion.so/1"]) {
-    test(`sends nothing by itself, then only what is on screen: ${url}`, async () => {
+    test(`a press covers what is on screen: ${url}`, async () => {
       const block = (id: string, text: string) =>
         `<div class="article-content"><h1 id="${id}" data-content-editable-leaf="true">${text}</h1></div>`;
       page = await openPage(url, block("top", "第一段文字") + `<div style="height:3000px"></div>` + block("far", "第二段文字"), manual);
-      await page.run(`(async () => { document.body.append(document.createElement("i")); ${SETTLE} })()`);
-      expect(await page.sent()).toEqual([]);
-      await page.press("화면 번역");
+      await page.press("번역 보기");
       expect(await page.sent()).toEqual(["第一段文字"]);
-      await page.run(`(async () => { far.scrollIntoView(); ${SETTLE} })()`);
+      await page.run("far.scrollIntoView()");
+      await settle();
       expect(await page.sent()).toEqual(["第一段文字"]);
-      await page.press("화면 번역");
+      await page.press("번역 보기");
       expect(await page.sent()).toEqual(["第一段文字", "第二段文字"]);
     });
   }
 
-  test("pressing again retries a failure", async () => {
+  test("a failure waits for the next press, which retries it", async () => {
     page = await openPage(PUBLIC, post("珍贵画面"), manual);
     await page.run("window.failing = true");
-    await page.press("화면 번역");
+    await page.press("번역 보기");
     expect(await page.run<string>("post.outerHTML")).toBe(`<h1 id="post">珍贵画面</h1>`);
     await page.run("window.failing = false");
-    await page.press("화면 번역");
+    await sweep();
+    expect(await page.sent()).toHaveLength(1);
+    await page.press("번역 보기");
+    expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面");
+  }, 15_000);
+
+  // Its colour is left out: on a dark background it is lighter, to stay readable.
+  test("the button looks like the one on a post", async () => {
+    page = await openPage("https://discord.com/channels/1/2", `<ol><li id="chat-messages-1-2"><div id="message-content-2">你好朋友们</div></li></ol>`, manual);
+    await page.press("번역 보기");
+    const look = (button: string) =>
+      page.run<string[]>(`(() => { const s = getComputedStyle(${button}); return [s.fontSize, s.lineHeight, s.backgroundColor, s.borderTopWidth, s.cursor]; })()`);
+    expect(await look(`document.getElementById("social-translator-layer").shadowRoot.querySelector("button")`)).toEqual(
+      await look(`document.querySelector("[data-social-translator-toggle]")`),
+    );
+  });
+});
+
+describe("switching mode on an open page", () => {
+  for (const { id, url, html, sent } of FIXTURES) {
+    test(`${id} ${url}`, async () => {
+      page = await openPage(url, html, { settings: { translateMode: "manual" } });
+      expect(await page.sent()).toEqual([]);
+      await page.run(`changeSettings({ translateMode: "auto" })`);
+      await settle();
+      expect(all(await page.sent())).toEqual(all(sent));
+      expect(await page.buttons()).not.toContain("번역 보기");
+
+      // What was translated stays; what comes after waits.
+      await page.run(`changeSettings({ translateMode: "manual" })`);
+      await page.run(append(again(html, sent, "新")));
+      await settle();
+      expect(all(await page.sent())).toEqual(all(sent));
+      expect(await page.buttons()).toContain("번역 보기");
+    });
+  }
+
+  test("to auto also ends a page-wide original view", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { settings: { translateMode: "manual" } });
+    await page.press("번역 보기");
+    await page.press("원문 보기");
+    await page.run(`changeSettings({ translateMode: "auto" })`);
+    await settle();
     expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面");
   });
 
-  test("the button is there only in manual mode on an enabled site", async () => {
-    page = await openPage(PUBLIC, post("珍贵画面"), manual);
-    const shown = async (patch: object) => {
-      await page.run(`changeSettings(${JSON.stringify(patch)})`);
-      return (await page.buttons()).includes("화면 번역");
-    };
-    expect(await shown({})).toBe(true);
-    expect(await shown({ enabled: false })).toBe(false);
-    expect(await shown({ enabled: true })).toBe(true);
-    expect(await shown({ translateMode: "auto" })).toBe(false);
+  test("the button is gone while the site is off", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { settings: { translateMode: "manual" } });
+    await page.run("changeSettings({ enabled: false })");
+    expect(await page.buttons()).toEqual([]);
+    await page.run("changeSettings({ enabled: true })");
+    expect(await page.buttons()).toEqual(["번역 보기"]);
   });
 });
 
