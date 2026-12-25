@@ -62,6 +62,8 @@ const LOGOS: Record<SiteId, string> = {
   weibo: "logos/weibo.ico",
   // https://tieba.baidu.com/favicon.ico
   tieba: "logos/tieba.ico",
+  // https://telegra.ph/favicon.ico
+  telegraph: "logos/telegraph.ico",
   // https://telegram.org/img/t_logo.svg
   telegram: "logos/telegram.svg",
   // https://apps.apple.com/cn/app/id414478124

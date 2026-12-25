@@ -16,6 +16,7 @@ export type SiteId =
   | "toutiao"
   | "weibo"
   | "tieba"
+  | "telegraph"
   | "telegram"
   | "weixin"
   | "mailru"
@@ -79,6 +80,7 @@ export const SITES: readonly SiteInfo[] = [
     matches: ["https://tieba.baidu.com/*"],
     defaultEnabled: true,
   },
+  { id: "telegraph", label: "Telegraph", matches: ["https://telegra.ph/*"], defaultEnabled: true },
   { id: "telegram", label: "Telegram Web", matches: ["https://web.telegram.org/*"], defaultEnabled: true },
   {
     id: "weixin",

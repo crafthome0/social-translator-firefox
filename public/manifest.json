@@ -40,6 +40,7 @@
         "https://www.weibo.cn/*",
         "https://m.weibo.cn/*",
         "https://tieba.baidu.com/*",
+        "https://telegra.ph/*",
         "https://web.telegram.org/*",
         "https://wx.qq.com/*",
         "https://wx2.qq.com/*",
