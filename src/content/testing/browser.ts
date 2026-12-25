@@ -23,13 +23,20 @@ export interface Page {
   run<T>(expression: string): Promise<T>;
   /** Texts sent to the background so far. */
   sent(): Promise<string[]>;
-  /** What the overlay panel lists, or null when there is no panel. */
-  panel(): Promise<string[] | null>;
+  /** The translations listed outside the page's HTML. */
+  panel(): Promise<string[]>;
+  /** Titles of the page-wide buttons. */
+  buttons(): Promise<string[]>;
+  /** Presses one, then waits for the result. */
+  press(title: string): Promise<void>;
   close(): void;
 }
 
 /** Long enough for the scan debounce plus the fake reply. */
 export const SETTLE = "await new Promise((done) => setTimeout(done, 450));";
+
+const layerItems = (tag: string) =>
+  `[...(document.getElementById("social-translator-layer")?.shadowRoot.querySelectorAll("${tag}") ?? [])]`;
 
 export async function openPage(
   url: string,
@@ -49,6 +56,40 @@ export async function openPage(
   await run(`(async () => {
     document.body.setHTMLUnsafe(${JSON.stringify(html)});
     window.initialHtml = document.body.innerHTML;
+    // Every node including shadow trees, with each element's attributes.
+    window.readTree = () => {
+      const walk = (root) => [...root.childNodes].flatMap((node) => [
+        node,
+        ...(node.shadowRoot ? walk(node.shadowRoot) : []),
+        ...walk(node),
+      ]);
+      return walk(document.body).map((node) => ({
+        node,
+        parent: node.parentNode,
+        text: node.nodeType === 3 ? node.data : [...(node.attributes ?? [])].map((a) => a.name + "=" + a.value).join("|"),
+      }));
+    };
+    window.initialTree = readTree();
+    /** Differences from the page as the site made it; \`text\` includes attributes and wording. */
+    window.changes = (compare) => {
+      const now = readTree();
+      const seen = new Set(now.map(({ node }) => node));
+      const before = new Set(initialTree.map(({ node }) => node));
+      const name = ({ node }) => node.nodeName + (node.outerHTML ?? "");
+      return [
+        ...now.filter(({ node }) => !before.has(node)).map((entry) => "added " + name(entry)),
+        ...initialTree.filter(({ node }) => !seen.has(node)).map((entry) => "removed " + name(entry)),
+        ...(now.length === initialTree.length
+          ? now.filter((entry, index) =>
+              entry.node !== initialTree[index].node || entry.parent !== initialTree[index].parent ||
+              (compare === "text" && entry.text !== initialTree[index].text)).map((entry) => "changed " + name(entry))
+          : []),
+      ];
+    };
+    window.clicked = [];
+    for (const { node } of initialTree) {
+      if (node.nodeType === 1) node.addEventListener("click", (event) => { event.preventDefault(); if (event.target === node) clicked.push(node); });
+    }
     window.sentTexts = [];
     const settings = ${JSON.stringify({ targetLanguage: "ko", ...options.settings })};
     const listeners = [];
@@ -80,11 +121,10 @@ export async function openPage(
   return {
     run,
     sent: () => run("sentTexts"),
-    panel: () =>
-      run(`(() => {
-        const host = document.getElementById("social-translator-panel");
-        return host ? [...host.shadowRoot.querySelectorAll("li")].map((item) => item.textContent) : null;
-      })()`),
+    panel: () => run(`${layerItems("li")}.map((item) => item.textContent)`),
+    buttons: () => run(`${layerItems("button")}.map((item) => item.textContent.replace("\u{1F310} ", ""))`),
+    press: (title) =>
+      run(`(async () => { ${layerItems("button")}.find((item) => item.textContent.includes("${title}")).click(); ${SETTLE} })()`),
     close: () => view.close(),
   };
 }

@@ -4,8 +4,6 @@ import type { PlatformAdapter, Target, TargetKind } from "./types";
 export interface SiteRule {
   kind: TargetKind;
   selector: string;
-  /** Gives the text an original/translation button. Main post bodies only. */
-  toggle?: boolean;
 }
 
 /** A site described by data: where it lives, which elements hold prose, how to show it. */
@@ -36,7 +34,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
       const targets: Target[] = [];
       const claimed = new Set<Node>();
       const scopes = [root, ...(spec.shadowHosts ? shadowRoots(root, spec.shadowHosts) : [])];
-      for (const { kind, selector, toggle } of spec.rules) {
+      for (const { kind, selector } of spec.rules) {
         for (const scope of scopes) {
           for (const el of scope.querySelectorAll<HTMLElement>(selector)) {
             if (spec.ignore && el.closest(spec.ignore)) continue;
@@ -47,7 +45,8 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
               kind,
               container: el,
               body: el,
-              toggleable: toggle === true,
+              // No button inside these pages: the layer's own switches the whole page.
+              toggleable: false,
               ...(spec.ignore ? { ignore: spec.ignore } : {}),
               ...(spec.readEditable ? { readEditable: true } : {}),
             });

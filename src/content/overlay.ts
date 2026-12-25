@@ -1,15 +1,25 @@
-import { captureText, sameText, type CaptureOptions, type Replacement } from "./inplace";
+import {
+  BLOCK_MARK,
+  captureText,
+  sameText,
+  TOGGLE_ICON,
+  TOGGLE_LOOK,
+  type CaptureOptions,
+  type Replacement,
+} from "./inplace";
 import { isFormField } from "./safety";
 
 /**
- * Read-only panel for pages whose text must not be touched: documents, mail and
- * messengers. The panel hangs off <html>, outside <body>, so nothing it shows can
- * be saved into a document or quoted into a reply.
+ * Everything shown outside the page's own HTML. It hangs off <html>, beside <body>,
+ * so it can neither break the page's markup nor be saved into a document.
+ *
+ * It holds the page-wide buttons and, for pages whose text must not be touched at
+ * all, the translations themselves, marked the way swapped text is.
  */
 
-export const PANEL_ID = "social-translator-panel";
+export const LAYER_ID = "social-translator-layer";
 
-const PANEL_STYLES = `
+const LAYER_STYLES = `
 :host {
   all: initial;
   position: fixed;
@@ -20,111 +30,100 @@ const PANEL_STYLES = `
 }
 section {
   box-sizing: border-box;
-  width: min(340px, calc(100vw - 32px));
+  max-width: min(340px, calc(100vw - 32px));
   max-height: 50vh;
   display: flex;
   flex-direction: column;
-  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  gap: 4px;
+  padding: 6px 10px;
   border-radius: 8px;
   background: Canvas;
   color: CanvasText;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
   font: 14px/1.5 system-ui, sans-serif;
 }
+nav { display: flex; gap: 12px; }
 button {
-  padding: 8px 12px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  text-align: start;
-  cursor: pointer;
+  padding: 0;${TOGGLE_LOOK}
+  color: light-dark(rgb(83, 100, 113), rgb(139, 152, 165));
 }
-ol { margin: 0; padding: 0 12px 8px; overflow-y: auto; list-style: none; }
-li {
-  padding: 6px 0;
-  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+button:hover { text-decoration: underline; }
+ol { margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+li {${BLOCK_MARK}
+  margin: 0 0 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-[hidden] { display: none; }
+:empty { display: none; }
 `;
 
 /** Translated blocks by the page element they describe. */
 const entries = new Map<HTMLElement, string>();
-let panel: { host: HTMLElement; list: HTMLElement } | null = null;
+let controls: readonly LayerControl[] = [];
+let layer: { host: HTMLElement; nav: HTMLElement; list: HTMLElement } | null = null;
+
+export interface LayerControl {
+  title: string;
+  onClick: () => void;
+}
+
+/** Sets the page-wide buttons, which look like the one on a post. */
+export function setControls(next: readonly LayerControl[]): void {
+  controls = next;
+  renderLayer();
+}
 
 export function isOnScreen(el: HTMLElement): boolean {
   const { top, bottom, left, right, width, height } = el.getBoundingClientRect();
   return width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth;
 }
 
-/** Shows the translations of the blocks currently on screen, in reading order. */
-export function renderOverlay(): void {
+/** Draws the buttons and the translations of the blocks on screen, in reading order. */
+export function renderLayer(): void {
   for (const body of entries.keys()) if (!body.isConnected) entries.delete(body);
   const visible = [...entries]
     .filter(([body]) => isOnScreen(body))
     .sort(([a], [b]) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
     .map(([, text]) => text);
 
-  if (visible.length === 0) {
-    panel?.host.remove();
+  if (visible.length === 0 && controls.length === 0) {
+    layer?.host.remove();
     return;
   }
-  panel ??= createPanel();
-  if (!panel.host.isConnected) document.documentElement.append(panel.host);
-  const shown = [...panel.list.children].map((item) => item.textContent);
-  if (shown.length === visible.length && shown.every((text, index) => text === visible[index])) return;
-  panel.list.replaceChildren(
-    ...visible.map((text) => {
-      const item = document.createElement("li");
-      item.textContent = text;
-      return item;
+  layer ??= createLayer();
+  if (!layer.host.isConnected) document.documentElement.append(layer.host);
+  // Rebuilt only on change, so a scan does not steal keyboard focus or scroll position.
+  syncChildren(layer.nav, controls.map(({ title }) => `${TOGGLE_ICON} ${title}`), "button");
+  syncChildren(layer.list, visible, "li");
+}
+
+function syncChildren(parent: HTMLElement, texts: readonly string[], tag: "button" | "li"): void {
+  const shown = [...parent.children].map((child) => child.textContent);
+  if (shown.length === texts.length && shown.every((text, index) => text === texts[index])) return;
+  parent.replaceChildren(
+    ...texts.map((text) => {
+      const child = document.createElement(tag);
+      child.textContent = text;
+      return child;
     }),
   );
 }
 
-function createPanel(): { host: HTMLElement; list: HTMLElement } {
+function createLayer(): { host: HTMLElement; nav: HTMLElement; list: HTMLElement } {
   const host = document.createElement("div");
-  host.id = PANEL_ID;
+  host.id = LAYER_ID;
   const style = document.createElement("style");
-  style.textContent = PANEL_STYLES;
+  style.textContent = LAYER_STYLES;
   const section = document.createElement("section");
   section.setAttribute("aria-label", "번역 (읽기 전용)");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "\u{1F310} 번역 (읽기 전용)";
-  button.setAttribute("aria-expanded", "true");
-  const list = document.createElement("ol");
-  button.addEventListener("click", () => {
-    list.hidden = !list.hidden;
-    button.setAttribute("aria-expanded", String(!list.hidden));
+  const nav = document.createElement("nav");
+  nav.addEventListener("click", ({ target }) => {
+    controls[[...nav.children].indexOf(target as Element)]?.onClick();
   });
-  section.append(button, list);
+  const list = document.createElement("ol");
+  section.append(nav, list);
   host.attachShadow({ mode: "open" }).append(style, section);
-  return { host, list };
-}
-
-export const PRESS_ID = "social-translator-press";
-
-/** The manual mode's button. It sits opposite the panel and outside <body>, like it. */
-export function showPressButton(onPress: (() => void) | null): void {
-  document.getElementById(PRESS_ID)?.remove();
-  if (!onPress) return;
-  const host = document.createElement("div");
-  host.id = PRESS_ID;
-  const style = document.createElement("style");
-  style.textContent = `${PANEL_STYLES}
-:host { inset-inline: 16px auto; }
-section { width: auto; }`;
-  const section = document.createElement("section");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "\u{1F310} 화면 번역";
-  button.addEventListener("click", onPress);
-  section.append(button);
-  host.attachShadow({ mode: "open" }).append(style, section);
-  document.documentElement.append(host);
+  return { host, nav, list };
 }
 
 /** Same contract as `createReplacement`, but the page's own DOM is only read. */
@@ -138,12 +137,13 @@ export function createOverlayReplacement(body: HTMLElement, options: CaptureOpti
       const next = capture.rebuild(translations);
       const translated = new Map(capture.nodes.map((node, index) => [node, next[index] ?? ""]));
       entries.set(body, readText(body, translated, options.ignore));
-      renderOverlay();
+      renderLayer();
     },
+    isApplied: () => entries.has(body),
     isStale: () => !body.isConnected || !sameText(body, options, capture.nodes, capture.originals),
     revert() {
       entries.delete(body);
-      renderOverlay();
+      renderLayer();
     },
   };
 }

@@ -8,9 +8,10 @@ import type { PlatformAdapter } from "./types";
  * "source" ones come from the site's published client code; "guess" ones are
  * unverified, because the screen needs a login or sat behind a captcha.
  *
- * Public posts are swapped in place. Chats, mail and documents use the overlay:
- * their page text can flow back into something the user sends or saves. Telegram is
- * the proven case, where both web clients build a quote reply from the DOM text.
+ * Text is swapped in place unless the page could feed it back into something the
+ * user sends or saves. Those pages use the overlay: editable documents, Telegram
+ * (both web clients build a quote reply from the DOM text), and webmail, whose
+ * reply quoting could not be checked.
  */
 export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
@@ -21,7 +22,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: '[data-feed-ad-click-refer="title"]' },
       { kind: "name", selector: '[data-feed-ad-click-refer="name"]' },
       // Guess: the player's caption and comments.
-      { kind: "post", selector: '[data-e2e="video-desc"]', toggle: true },
+      { kind: "post", selector: '[data-e2e="video-desc"]' },
       { kind: "post", selector: '[data-e2e="comment-item"] p' },
     ],
   }),
@@ -35,7 +36,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "name", selector: ".author-wrapper .name" },
       // Guess: an opened note, its comments, and a profile.
       { kind: "post", selector: "#detail-title" },
-      { kind: "post", selector: "#detail-desc .note-text", toggle: true },
+      { kind: "post", selector: "#detail-desc .note-text" },
       { kind: "post", selector: ".comment-item .note-text" },
       { kind: "bio", selector: ".user-desc" },
     ],
@@ -49,12 +50,12 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     rules: [
       // Seen: home cards, the video page, and comments.
       { kind: "post", selector: ".bili-video-card__info--tit, .video-page-card-small .title, h1.video-title" },
-      { kind: "post", selector: ".desc-info-text", toggle: true },
+      { kind: "post", selector: ".desc-info-text" },
       { kind: "post", selector: "p#contents" },
       { kind: "hashtag", selector: ".tag-link" },
       { kind: "name", selector: ".bili-video-card__info--author, .up-name" },
       // Guess: dynamics, which need a login.
-      { kind: "post", selector: ".bili-rich-text__content", toggle: true },
+      { kind: "post", selector: ".bili-rich-text__content" },
     ],
   }),
   defineSite({
@@ -85,11 +86,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     hosts: ["vk.com", "vk.ru", "m.vk.com", "m.vk.ru"],
     rules: [
       // Seen: community walls on desktop and mobile. Private messages are not targeted.
-      {
-        kind: "post",
-        selector: '[data-testid="showmoretext-in"], [data-testid="showmoretext-in-expanded"]',
-        toggle: true,
-      },
+      { kind: "post", selector: '[data-testid="showmoretext-in"], [data-testid="showmoretext-in-expanded"]' },
       { kind: "post", selector: ".wall_reply_text" },
       { kind: "bio", selector: '[data-testid="community-description-text"]' },
       { kind: "name", selector: '.PostHeaderTitle__authorName, .reply_author .author, [data-testid="post-header-title"]' },
@@ -117,8 +114,8 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "kook",
     hosts: ["www.kookapp.cn"],
-    display: "overlay",
-    // Source: class names in the public bundle. The composer there is a Slate editor.
+    // Source: the public bundle. Quotes and edits there are built from message data,
+    // not from the page, and the composer is a Slate editor.
     rules: [{ kind: "post", selector: ".message-content, .markdown-preview" }],
   }),
   defineSite({
@@ -132,8 +129,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "weixin",
     hosts: ["wx.qq.com", "wx2.qq.com", "wx8.qq.com", "web.wechat.com", "web.weixin.qq.com"],
-    display: "overlay",
-    // Source: the Angular templates that wx.qq.com serves before login.
+    // Source: the Angular templates and script that wx.qq.com serves before login.
     rules: [{ kind: "post", selector: ".js_message_plain, .bubble_cont .app .title, .bubble_cont .app .desc" }],
   }),
   defineSite({

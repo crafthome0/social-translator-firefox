@@ -1,13 +1,16 @@
 import {
+  CAPTION_ATTR,
   createReplacement,
   installStyles,
+  ORIGINAL_TITLE,
   revertInside,
   setCodeEnabled,
   setHashtagsEnabled,
   setToggleVisible,
+  TRANSLATION_TITLE,
   type Replacement,
 } from "./inplace";
-import { createOverlayReplacement, isOnScreen, renderOverlay, showPressButton } from "./overlay";
+import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
 import { isBeingEdited } from "./safety";
 import { discordAdapter } from "./platforms/discord";
 import { dismissNativeTranslation, readLangHint, xAdapter } from "./platforms/x";
@@ -34,7 +37,14 @@ const SWEEP_INTERVAL_MS = 3000;
 /** Coalesces the observer's mutation bursts into one scan. */
 const SCAN_DEBOUNCE_MS = 250;
 
-const replacements = new WeakMap<HTMLElement, Replacement>();
+let replacements = new WeakMap<HTMLElement, Replacement>();
+/** The same replacements, listable, so undoing does not depend on finding targets again. */
+const live = new Set<WeakRef<Replacement>>();
+
+/** The user switched the whole page back to its original text. */
+let showingOriginal = false;
+/** Redraws the page-wide buttons; set once settings are loaded. */
+let syncControls = (): void => {};
 
 async function main(): Promise<void> {
   const matched = ADAPTERS.find((candidate) => candidate.matches(new URL(location.href)));
@@ -48,31 +58,55 @@ async function main(): Promise<void> {
   setToggleVisible(settings.showToggle);
   setHashtagsEnabled(settings.kinds.hashtags);
   setCodeEnabled(settings.kinds.codeBlocks);
-  const syncPressButton = (): void => {
-    const manual = isActive(settings, adapter) && settings.translateMode === "manual";
-    showPressButton(manual ? () => void scan(adapter, settings, true) : null);
+  const translatePage = (): void => {
+    showingOriginal = false;
+    void scan(adapter, settings, settings.translateMode === "manual");
+    syncControls();
   };
-  syncPressButton();
+  const showOriginalPage = (): void => {
+    showingOriginal = true;
+    revertAll();
+    syncControls();
+  };
+  // Discord and X keep their button on each post.
+  const hasPageToggle = adapter !== discordAdapter && adapter !== xAdapter;
+  syncControls = () => {
+    if (!isActive(settings, adapter)) return setControls([]);
+    const translated = [...live].some((ref) => ref.deref()?.isApplied());
+    setControls([
+      ...(settings.translateMode === "manual" ? [{ title: "화면 번역", onClick: translatePage }] : []),
+      ...(hasPageToggle && settings.showToggle && (translated || showingOriginal)
+        ? [
+            showingOriginal
+              ? { title: TRANSLATION_TITLE, onClick: translatePage }
+              : { title: ORIGINAL_TITLE, onClick: showOriginalPage },
+          ]
+        : []),
+    ]);
+  };
+  syncControls();
   onSettingsChanged((next) => {
     const wasEnabled = isActive(settings, adapter);
     const hashtagsChanged =
       settings.kinds.hashtags !== next.kinds.hashtags ||
       settings.kinds.codeBlocks !== next.kinds.codeBlocks;
     settings = next;
-    syncPressButton();
     setToggleVisible(settings.showToggle);
     setHashtagsEnabled(settings.kinds.hashtags);
     setCodeEnabled(settings.kinds.codeBlocks);
     if (wasEnabled && !isActive(settings, adapter)) {
-      revertAll(adapter);
+      showingOriginal = false;
+      revertAll();
+      syncControls();
       return;
     }
     // Full teardown, not revertKinds: hashtags are text nodes inside a post, so
     // rebuilding in place would record already-swapped tags as the original.
-    if (hashtagsChanged) revertAll(adapter);
+    if (hashtagsChanged) revertAll();
     // Turning a kind off has to undo what is already on screen, not just stop
     // future scans, so the user sees the setting take effect immediately.
     revertKinds(adapter, settings);
+    syncControls();
     queueScan();
   });
 
@@ -126,8 +160,8 @@ function isActive(settings: Settings, adapter: PlatformAdapter): boolean {
 async function scan(adapter: PlatformAdapter, settings: Settings, pressed = false): Promise<void> {
   if (!isActive(settings, adapter)) return;
   const overlay = adapter.display === "overlay";
-  if (overlay) renderOverlay();
-  if (settings.translateMode === "manual" && !pressed) return;
+  if (overlay) renderLayer();
+  if (showingOriginal || (settings.translateMode === "manual" && !pressed)) return;
 
   const root = adapter.observeRoot() ?? document.body;
   // Must precede findTargets: while X's translation shows, the text we capture is
@@ -135,6 +169,7 @@ async function scan(adapter: PlatformAdapter, settings: Settings, pressed = fals
   // Document-scoped because the immersive viewer renders outside the observed root.
   if (adapter.id === "x" && settings.overrideNative) dismissNativeTranslation(document);
 
+  for (const ref of live) if (!ref.deref()) live.delete(ref);
   for (const target of adapter.findTargets(root)) {
     if (!wantsKind(target.kind, settings)) continue;
 
@@ -145,6 +180,9 @@ async function scan(adapter: PlatformAdapter, settings: Settings, pressed = fals
     if ((overlay || pressed) && !isOnScreen(target.body)) continue;
     if (overlay && isBeingEdited(target.body)) continue;
 
+    // Anything still translated goes back first, or our own text would be recorded
+    // as the original of the rebuilt replacement.
+    existing?.revert();
     // A stale entry means the post was expanded or React re-rendered it, so the
     // replacement is rebuilt against the current text nodes. Cached segments make
     // this free for the part that was already translated.
@@ -162,6 +200,7 @@ async function scan(adapter: PlatformAdapter, settings: Settings, pressed = fals
       continue;
     }
     replacements.set(target.container, replacement);
+    live.add(new WeakRef(replacement));
     replacement.markPending();
     void retranslate(adapter, target, replacement, settings);
   }
@@ -194,15 +233,12 @@ function revertKinds(adapter: PlatformAdapter, settings: Settings): void {
   }
 }
 
-function revertAll(adapter: PlatformAdapter): void {
-  const root = adapter.observeRoot() ?? document.body;
-  for (const target of adapter.findTargets(root)) {
-    const replacement = replacements.get(target.container);
-    if (replacement) {
-      replacement.revert();
-      replacements.delete(target.container);
-    }
-  }
+/** Puts the page back exactly as the site made it. */
+function revertAll(): void {
+  for (const ref of live) ref.deref()?.revert();
+  live.clear();
+  replacements = new WeakMap();
+  document.querySelector(`[${CAPTION_ATTR}]`)?.remove();
 }
 
 async function retranslate(
@@ -240,6 +276,7 @@ async function retranslate(
     if (probeTarget !== undefined && cached.every((value) => value !== undefined)) {
       replacement.apply(cached as string[]);
       applied = true;
+      syncControls();
       return;
     }
 
@@ -270,8 +307,11 @@ async function retranslate(
       setCached(original, targetFor(result.sourceLanguage, settings), result.provider, result.translated);
     }
 
+    // Reverted or rebuilt while the request was in flight.
+    if (replacements.get(target.container) !== replacement) return;
     replacement.apply(translations.map((value, index) => value ?? segments[index] ?? ""));
     applied = true;
+    syncControls();
   } catch {
     // A failed translation leaves the original text visible, which is the correct
     // fallback for a page the user is reading. Pressing again has to retry it.

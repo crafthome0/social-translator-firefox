@@ -22,28 +22,113 @@ const EDITORS = `<div id="editors">
   <input autocomplete="one-time-code" value="验证码内容">
 </div>`;
 
+/** What people put inside a post: a mention, an emoji, formatting, a link, a line break. */
+const RICH = `<a class="mention" href="/u/1">@某人</a><img class="emoji" alt="[笑]" src="data:,"><b>重点<i>内容</i></b><a class="link" href="/t/2">链接文字</a><br><!--v-if-->第二行`;
+
+/** Discord and X keep the button they always had on a post. */
+const inPageButton = (id: string) => id === "discord" || id === "x";
+const overlaid = (url: string) =>
+  SITE_ADAPTERS.find((site) => site.matches(new URL(url)))?.display === "overlay";
+/** Structural changes to the page, other than that button. */
+const structure = async () =>
+  (await page.run<string[]>("changes()")).filter((change) => !/^added (BUTTON<button [^>]*data-social-translator-toggle|#text)/.test(change));
+
 describe("fixed HTML per site", () => {
   for (const { id, url, html, sent, evidence } of FIXTURES) {
     test(`${id} (${evidence}) ${url}`, async () => {
       page = await openPage(url, html);
       expect((await page.sent()).sort()).toEqual([...sent].sort());
+      const shown = overlaid(url)
+        ? await page.panel()
+        : await page.run<string[]>(`readTree().filter(({ node }) => node.nodeType === 3).map(({ text }) => text)`);
+      for (const text of sent) expect(shown.join("|")).toContain(`번역:${text}`);
+      if (!overlaid(url)) expect(await page.panel()).toEqual([]);
+    });
 
-      const overlay = SITE_ADAPTERS.find((site) => site.matches(new URL(url)))?.display === "overlay";
-      if (overlay) {
-        expect(await page.run<boolean>("document.body.innerHTML === initialHtml")).toBe(true);
-        const panel = (await page.panel())?.join("\n") ?? "";
-        for (const text of sent) expect(panel).toContain(`번역:${text}`);
+    test(`${id} keeps its HTML, and gets it back exactly: ${url}`, async () => {
+      const before = html.slice(0, html.indexOf(sent[0]!));
+      // Card titles are links already, and HTML has no links inside links.
+      const inLink = before.lastIndexOf("<a ") > before.lastIndexOf("</a>");
+      const rich = inLink ? RICH.replace(/<(\/?)a\b/g, "<$1span") : RICH;
+      page = await openPage(url, html.replace(sent[0]!, sent[0]! + rich));
+      expect((await page.sent()).length).toBeGreaterThan(sent.length);
+
+      // Translated: the same nodes in the same places, only text and our marks differ.
+      if (overlaid(url)) expect(await page.run<string[]>(`changes("text")`)).toEqual([]);
+      else expect(await structure()).toEqual([]);
+      expect(await page.run<string[]>(`readTree().filter(({ node }) => node.nodeType === 3 && node.data.includes("某人")).map(({ text }) => text)`)).toEqual(["@某人"]);
+      const links = await page.run<number>(`(() => {
+        const inside = initialTree.map(({ node }) => node).filter((node) => node.matches?.(".mention, .emoji, .link, b, i"));
+        inside.forEach((node) => node.click());
+        return inside.every((node) => clicked.includes(node)) ? inside.length : -1;
+      })()`);
+      expect(links).toBe(5);
+
+      // The user's own way back to the original.
+      if (inPageButton(id)) {
+        await page.run(`[...document.querySelectorAll("[data-social-translator-toggle]")].forEach((button) => button.click())`);
+        expect(await page.run<string>("document.body.textContent")).not.toContain("번역:");
       } else {
-        expect(await page.panel()).toBeNull();
-        const shown = await page.run<string>(`(() => {
-          const read = (root) => [...root.childNodes].map((node) =>
-            node.nodeType === 3 ? node.data : (node.shadowRoot ? read(node.shadowRoot) : "") + read(node)).join("");
-          return read(document.body);
-        })()`);
-        for (const text of sent) expect(shown).toContain(`번역:${text}`);
+        await page.press("원문 보기");
+        expect(await page.run<string[]>(`changes("text")`)).toEqual([]);
+        await page.press("번역 보기");
+        expect(await page.buttons()).toEqual(["원문 보기"]);
       }
+
+      // Switched off: not a node, attribute or character left over.
+      await page.run("changeSettings({ enabled: false })");
+      expect(await page.run<string[]>(`changes("text")`)).toEqual([]);
+      expect(await page.run<boolean>(`!document.getElementById("social-translator-layer")`)).toBe(true);
     });
   }
+});
+
+describe("getting the original back", () => {
+  test("after the site re-rendered part of a translated post", async () => {
+    page = await openPage(PUBLIC, post(`珍贵画面<b id="part">第二部分</b>`));
+    await page.run(`(async () => { part.replaceChildren("新的部分"); ${SETTLE} })()`);
+    expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面번역:新的部分");
+    expect((await page.sent()).filter((text) => text.includes("번역:"))).toEqual([]);
+    await page.run("changeSettings({ enabled: false })");
+    expect(await page.run<string>("post.outerHTML")).toBe(`<h1 id="post">珍贵画面<b id="part">新的部分</b></h1>`);
+  });
+
+  test("while a reply is still on its way", async () => {
+    page = await openPage(PUBLIC, post("珍贵画面"), { replyDelay: 600 });
+    await page.run(`(async () => { changeSettings({ enabled: false }); ${SETTLE}${SETTLE} })()`);
+    expect(await page.run<string[]>(`changes("text")`)).toEqual([]);
+  });
+
+  test("when the text is hidden by then", async () => {
+    page = await openPage(PUBLIC, `<div id="tab">${post("珍贵画面")}</div>`);
+    await page.run(`tab.hidden = true, changeSettings({ enabled: false }), tab.hidden = false`);
+    expect(await page.run<string>("post.outerHTML")).toBe(`<h1 id="post">珍贵画面</h1>`);
+  });
+
+  test("on X, with the caption under a hashtag search", async () => {
+    page = await openPage(
+      "https://x.com/search",
+      `<div><div style="border-radius:9999px"><input data-testid="SearchBox_Search_Input" value="#使徒さんと繋がりたい"></div></div>`,
+    );
+    expect(await page.sent()).toEqual(["使徒さんと繋がりたい"]);
+    await page.run("changeSettings({ enabled: false })");
+    expect(await page.run<string[]>(`changes("text")`)).toEqual([]);
+  });
+
+  test("Discord's one button switches a whole message back and forth, also after a re-render", async () => {
+    const { url, html } = FIXTURES.find(({ id }) => id === "discord")!;
+    page = await openPage(url, html);
+    const message = `document.getElementById("chat-messages-1-2")`;
+    const toggle = `${message}.querySelector("[data-social-translator-toggle]").click()`;
+    const translated = () => page.run<number>(`${message}.textContent.split("번역:").length - 1`);
+    expect(await page.run<number>(`${message}.querySelectorAll("[data-social-translator-toggle]").length`)).toBe(1);
+    await page.run(`(async () => { document.querySelector("#message-content-2 span").replaceChildren("大家晚上好"); ${SETTLE} })()`);
+    expect(await translated()).toBe(4);
+    await page.run(toggle);
+    expect(await translated()).toBe(0);
+    await page.run(toggle);
+    expect(await translated()).toBe(4);
+  });
 });
 
 describe("editors are never written to or read", () => {
@@ -119,7 +204,7 @@ describe("editable documents", () => {
     page = await openPage(url, doc);
     expect(await page.panel()).toEqual(["번역:第一段文字", "번역:第二段文字"]);
     expect(await page.run<boolean>("document.body.innerHTML === initialHtml")).toBe(true);
-    expect(await page.run<boolean>(`document.body.contains(document.getElementById("social-translator-panel"))`)).toBe(false);
+    expect(await page.run<boolean>(`document.body.contains(document.getElementById("social-translator-layer"))`)).toBe(false);
   });
 
   test("do not send the block being typed until the caret leaves", async () => {
@@ -140,12 +225,11 @@ describe("editable documents", () => {
   test("panel goes away when the site is turned off", async () => {
     page = await openPage(url, doc);
     await page.run("changeSettings({ enabled: false })");
-    expect(await page.panel()).toBeNull();
+    expect(await page.panel()).toEqual([]);
   });
 });
 
 describe("translate only when pressed", () => {
-  const press = `(async () => { document.getElementById("social-translator-press").shadowRoot.querySelector("button").click(); ${SETTLE} })()`;
   const manual = { settings: { translateMode: "manual" } };
 
   for (const url of [PUBLIC, "https://notion.so/1"]) {
@@ -155,11 +239,11 @@ describe("translate only when pressed", () => {
       page = await openPage(url, block("top", "第一段文字") + `<div style="height:3000px"></div>` + block("far", "第二段文字"), manual);
       await page.run(`(async () => { document.body.append(document.createElement("i")); ${SETTLE} })()`);
       expect(await page.sent()).toEqual([]);
-      await page.run(press);
+      await page.press("화면 번역");
       expect(await page.sent()).toEqual(["第一段文字"]);
       await page.run(`(async () => { far.scrollIntoView(); ${SETTLE} })()`);
       expect(await page.sent()).toEqual(["第一段文字"]);
-      await page.run(press);
+      await page.press("화면 번역");
       expect(await page.sent()).toEqual(["第一段文字", "第二段文字"]);
     });
   }
@@ -167,17 +251,19 @@ describe("translate only when pressed", () => {
   test("pressing again retries a failure", async () => {
     page = await openPage(PUBLIC, post("珍贵画面"), manual);
     await page.run("window.failing = true");
-    await page.run(press);
+    await page.press("화면 번역");
     expect(await page.run<string>("post.outerHTML")).toBe(`<h1 id="post">珍贵画面</h1>`);
     await page.run("window.failing = false");
-    await page.run(press);
+    await page.press("화면 번역");
     expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面");
   });
 
   test("the button is there only in manual mode on an enabled site", async () => {
     page = await openPage(PUBLIC, post("珍贵画面"), manual);
-    const shown = (patch: object) =>
-      page.run<boolean>(`(changeSettings(${JSON.stringify(patch)}), !!document.getElementById("social-translator-press"))`);
+    const shown = async (patch: object) => {
+      await page.run(`changeSettings(${JSON.stringify(patch)})`);
+      return (await page.buttons()).includes("화면 번역");
+    };
     expect(await shown({})).toBe(true);
     expect(await shown({ enabled: false })).toBe(false);
     expect(await shown({ enabled: true })).toBe(true);
@@ -203,7 +289,7 @@ test("a page that never stops changing is still translated", async () => {
 
 test("each host has one adapter", () => {
   const at = (url: string) => SITE_ADAPTERS.filter((site) => site.matches(new URL(url))).map((site) => site.id);
-  for (const { id, url } of FIXTURES) expect(at(url)).toEqual([id]);
+  for (const { id, url } of FIXTURES) expect(at(url)).toEqual(inPageButton(id) ? [] : [id]);
   expect(at("https://evilnotion.site/")).toEqual([]);
   expect(at("https://docs.qq.com.evil.com/")).toEqual([]);
 });

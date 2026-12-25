@@ -4,12 +4,13 @@ import type { SiteId } from "../../lib/sites";
  * Markup cut down from what each site really serves; text is shortened.
  * `evidence` says how far that goes: `seen` was captured from a live public page
  * without logging in, `source` follows the site's published client code, and
+ * `earlier` follows the notes in the Discord and X adapters, which predate this file.
  * `guess` only proves that our own selector works, not that the site matches it.
  */
 export interface Fixture {
   id: SiteId;
   url: string;
-  evidence: "seen" | "source" | "guess";
+  evidence: "seen" | "source" | "earlier" | "guess";
   html: string;
   /** Every text that must be sent for translation, in any order. */
   sent: string[];
@@ -20,6 +21,25 @@ const shadow = (tag: string, inner: string) =>
   `<${tag}><template shadowrootmode="open">${inner}</template></${tag}>`;
 
 export const FIXTURES: Fixture[] = [
+  {
+    id: "discord",
+    url: "https://discord.com/channels/1/2",
+    evidence: "earlier",
+    html: `<ol data-list-id="chat-messages"><li id="chat-messages-1-2"><div class="contents_c1"><h3><span class="username_c1">老王同学</span></h3>
+      <div id="message-content-2" class="markup_f8 messageContent_f8"><span>你好朋友们</span></div></div>
+      <div class="embedFull_b0"><div class="embedTitle_b0"><span>活动公告</span></div><div class="embedDescription_b0">今晚八点开始</div></div>
+      <button type="button" class="button_a1"><div class="contents_a1">立即参加</div></button></li>
+      <li id="chat-messages-1-3"><div id="message-content-3" class="markup_f8 messageContent_f8">明天再聊吧</div></li></ol>`,
+    sent: ["你好朋友们", "活动公告", "今晚八点开始", "立即参加", "明天再聊吧"],
+  },
+  {
+    id: "x",
+    url: "https://x.com/home",
+    evidence: "earlier",
+    html: `<main><div data-testid="primaryColumn"><div data-testid="cellInnerDiv"><article data-testid="tweet"><div data-testid="User-Name"><a href="/u"><span>山田さん</span></a></div>
+      <div data-testid="tweetText" lang="ja"><span>今日はいい天気です</span></div></article></div></div></main>`,
+    sent: ["今日はいい天気です"],
+  },
   {
     id: "douyin",
     url: "https://www.douyin.com/jingxuan",

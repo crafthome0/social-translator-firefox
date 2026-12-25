@@ -19,6 +19,10 @@ import { isEditable, isFormField } from "./safety";
  * Originals are retained so the swap can be reverted, which is needed because a
  * React re-render can restore the original strings under us.
  *
+ * A translation changes the `data` of existing text nodes and nothing else, so every
+ * element, link and handler is the same object before, during and after. The one
+ * element ever added is the original/translation button on Discord and X.
+ *
  * Nothing here writes to editable content: `captureText` skips it, and every write
  * re-checks because an element can turn into an editor after it was translated.
  */
@@ -28,6 +32,21 @@ const PENDING_ATTR = "data-social-translator-pending";
 const TOGGLE_ATTR = "data-social-translator-toggle";
 export const CAPTION_ATTR = "data-social-translator-caption";
 const STYLE_ID = "social-translator-style";
+
+/** The accent beside translated blocks, shared with the panel outside the page. */
+export const BLOCK_MARK = `
+  border-inline-start: 2px solid color-mix(in srgb, currentColor 22%, transparent);
+  padding-inline-start: 7px;`;
+
+/** The original/translation button's look, shared with the controls outside the page. */
+export const TOGGLE_LOOK = `
+  color: rgb(83, 100, 113);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  background: none;
+  border: 0;
+  cursor: pointer;`;
 
 /**
  * Marks swapped text as a translation without shifting layout.
@@ -43,9 +62,7 @@ const STYLE_ID = "social-translator-style";
  * `prefers-reduced-motion` falls back to a static accent.
  */
 const STYLES = `
-[${REPLACED_ATTR}="block"] {
-  border-inline-start: 2px solid color-mix(in srgb, currentColor 22%, transparent);
-  padding-inline-start: 7px;
+[${REPLACED_ATTR}="block"] {${BLOCK_MARK}
 }
 [${REPLACED_ATTR}="inline"] {
   text-decoration: underline dotted color-mix(in srgb, currentColor 55%, transparent);
@@ -85,14 +102,7 @@ const STYLES = `
   flex: 0 0 auto;
   align-self: flex-start;
   margin: 0 0 2px;
-  padding: 0;
-  color: rgb(83, 100, 113);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.4;
-  background: none;
-  border: 0;
-  cursor: pointer;
+  padding: 0;${TOGGLE_LOOK}
 }
 [${TOGGLE_ATTR}]:hover { text-decoration: underline; }
 [${CAPTION_ATTR}] {
@@ -118,6 +128,8 @@ export interface Replacement {
    */
   clearPending(): void;
   apply(translations: readonly string[]): void;
+  /** Whether a translation is on the page, or behind its original/translation button. */
+  isApplied(): boolean;
   /**
    * True when the DOM text no longer matches what this replacement was built
    * from — either it reverted to the original, or new text appeared.
@@ -130,9 +142,9 @@ export interface Replacement {
   revert(): void;
 }
 
-const TOGGLE_ICON = "\u{1F310}";
-const ORIGINAL_TITLE = "원문 보기";
-const TRANSLATION_TITLE = "번역 보기";
+export const TOGGLE_ICON = "\u{1F310}";
+export const ORIGINAL_TITLE = "원문 보기";
+export const TRANSLATION_TITLE = "번역 보기";
 
 /** Whether translated text gets an original/translation toggle beneath it. */
 let showToggle = true;
@@ -159,15 +171,26 @@ export function setCodeEnabled(enabled: boolean): void {
   translateCode = enabled;
 }
 
-/** Document styles do not reach into a shadow root, so each root gets its own copy. */
-export function installStyles(root: Document | ShadowRoot = document): void {
-  if (root.getElementById(STYLE_ID)) return;
+let shadowSheet: CSSStyleSheet | undefined;
+
+/** Document styles stop at a shadow root. A constructed sheet gets in without adding an element. */
+function installShadowStyles(root: ShadowRoot): void {
+  if (!shadowSheet) {
+    shadowSheet = new CSSStyleSheet();
+    shadowSheet.replaceSync(STYLES);
+  }
+  if (root.adoptedStyleSheets.includes(shadowSheet)) return;
+  root.adoptedStyleSheets = [...root.adoptedStyleSheets, shadowSheet];
+}
+
+export function installStyles(): void {
+  if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = STYLES;
   // documentElement rather than head: this survives React re-rendering the app
   // root, and X mounts before <head> is settled.
-  (root instanceof Document ? root.documentElement : root).append(style);
+  document.documentElement.append(style);
 }
 
 /**
@@ -225,7 +248,7 @@ export function createReplacement(
   const write = (values: readonly string[]): void => {
     nodes.forEach((node, index) => {
       if (isEditable(node)) return;
-      node.textContent = values[index] ?? node.textContent;
+      node.data = values[index] ?? node.data;
     });
   };
 
@@ -235,7 +258,7 @@ export function createReplacement(
    */
   const restore = (): void => {
     nodes.forEach((node, index) => {
-      if (applied && node.textContent === applied[index]) node.textContent = originals[index] ?? "";
+      if (applied && node.data === applied[index]) node.data = originals[index] ?? "";
     });
   };
 
@@ -318,7 +341,10 @@ export function createReplacement(
       // The whole post is usually a link on X; without this the click navigates.
       event.preventDefault();
       event.stopPropagation();
-      flip(!showingOriginal);
+      // Read off the button, which outlives the replacement that mounted it.
+      const toOriginal = button.title === ORIGINAL_TITLE;
+      flip(toOriginal);
+      setToggleLabel(button, toOriginal ? TRANSLATION_TITLE : ORIGINAL_TITLE);
     });
 
     // The button must land INSIDE the scope it is deduped against, or the guard
@@ -353,13 +379,15 @@ export function createReplacement(
       // A translation identical to the source is not worth a toggle.
       const changed = next.some((value, index) => value !== originals[index]);
       write(next);
-      const root = body.getRootNode();
-      if (root instanceof ShadowRoot) installStyles(root);
       markReplaced();
       liveBodies.set(body, replacement);
       container.setAttribute(PROCESSED_ATTR, "1");
       if (changed && showToggle && options.toggle !== false) mountToggle();
+      const root = body.getRootNode();
+      if (root instanceof ShadowRoot) installShadowStyles(root);
     },
+
+    isApplied: () => applied !== null && body.isConnected,
 
     isStale() {
       if (!body.isConnected) return true;
@@ -383,14 +411,15 @@ export function createReplacement(
       liveBodies.delete(body);
       applied = null;
       showingOriginal = false;
-      toggle?.remove();
-      toggle = null;
       body.removeAttribute(PENDING_ATTR);
       body.removeAttribute(REPLACED_ATTR);
       container.removeAttribute(PROCESSED_ATTR);
-      if (group && toggleGroups.get(group)?.get(body) === member) {
-        toggleGroups.get(group)?.delete(body);
-      }
+      const members = group && toggleGroups.get(group);
+      if (members?.get(body) === member) members.delete(body);
+      // A group's button stays for the members still translated; the last one out removes it.
+      if (!members) toggle?.remove();
+      else if (members.size === 0) group.querySelector(`[${TOGGLE_ATTR}]`)?.remove();
+      toggle = null;
     },
   };
   return replacement;
