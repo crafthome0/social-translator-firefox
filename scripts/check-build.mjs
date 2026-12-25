@@ -19,6 +19,12 @@ const REQUIRED_MATCHES = [
   "https://www.qq.com/*",
   "https://www.toutiao.com/*",
   "https://m.toutiao.com/*",
+  "https://weibo.com/*",
+  "https://www.weibo.com/*",
+  "https://weibo.cn/*",
+  "https://www.weibo.cn/*",
+  "https://m.weibo.cn/*",
+  "https://tieba.baidu.com/*",
   "https://web.telegram.org/*",
   "https://wx.qq.com/*",
   "https://wx2.qq.com/*",
@@ -88,7 +94,7 @@ for (const dir of ["dist/firefox", "dist/chrome"]) {
 // Site logos ship inside the package and are never loaded from the network.
 for (const dir of ["dist/firefox", "dist/chrome"]) {
   const logos = new Set((await readFile(`${dir}/popup.js`, "utf8")).match(/logos\/[a-z]+\.(?:svg|png|ico)/g));
-  assert.equal(logos.size, 14, `${dir}: one logo per site`);
+  assert.equal(logos.size, 16, `${dir}: one logo per site`);
   for (const logo of logos) assert.ok((await readFile(`${dir}/${logo}`)).length > 0, `${dir}: ${logo}`);
   assert.doesNotMatch(await readFile(`${dir}/popup.html`, "utf8"), /(?:src|href)="(?:https?:)?\/\//, `${dir}: remote asset`);
 }

@@ -62,10 +62,10 @@ beforeEach(async () => {
 });
 
 describe("sites", () => {
-  test("defines all 14 ids with unique matches", () => {
+  test("defines all 16 ids with unique matches", () => {
     expect(SITE_IDS).toEqual([
       "discord", "x", "douyin", "xiaohongshu", "bilibili", "kook", "qqnews", "toutiao",
-      "telegram", "weixin", "mailru", "vk", "tencentdocs", "notion",
+      "weibo", "tieba", "telegram", "weixin", "mailru", "vk", "tencentdocs", "notion",
     ]);
     expect(SITE_MATCHES.length).toBe(new Set(SITE_MATCHES).size);
     expect(SITE_MATCHES.some((pattern) => pattern.includes("<all_urls>"))).toBe(false);
@@ -80,6 +80,12 @@ describe("sites", () => {
       "https://www.rednote.com/*",
       "https://m.vk.ru/*",
       "https://news.mail.ru/*",
+      "https://weibo.com/*",
+      "https://www.weibo.com/*",
+      "https://weibo.cn/*",
+      "https://www.weibo.cn/*",
+      "https://m.weibo.cn/*",
+      "https://tieba.baidu.com/*",
     ]) {
       expect(SITE_MATCHES).toContain(pattern);
     }
@@ -121,8 +127,24 @@ describe("sites", () => {
     }
   });
 
-  test("all 14 sites default on", () => {
+  test("all 16 sites default on", () => {
     for (const site of SITES) expect(site.defaultEnabled).toBe(true);
+  });
+
+  test("shows Weibo, Baidu Tieba, and Weixin / QQ Web with their hosts", () => {
+    const weibo = SITES.find((site) => site.id === "weibo");
+    expect(weibo?.label).toBe("Weibo");
+    expect(weibo?.matches).toEqual([
+      "https://weibo.com/*",
+      "https://www.weibo.com/*",
+      "https://weibo.cn/*",
+      "https://www.weibo.cn/*",
+      "https://m.weibo.cn/*",
+    ]);
+    const tieba = SITES.find((site) => site.id === "tieba");
+    expect(tieba?.label).toBe("Baidu Tieba");
+    expect(tieba?.matches).toEqual(["https://tieba.baidu.com/*"]);
+    expect(SITES.find((site) => site.id === "weixin")?.label).toBe("Weixin / QQ Web");
   });
 
   test("shows qqnews as Tencent while keeping its id, addresses, and Tencent Docs", () => {

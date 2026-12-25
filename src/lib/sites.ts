@@ -82,7 +82,7 @@ export const SITES: readonly SiteInfo[] = [
   { id: "telegram", label: "Telegram Web", matches: ["https://web.telegram.org/*"], defaultEnabled: true },
   {
     id: "weixin",
-    label: "Weixin / QQ 웹",
+    label: "Weixin / QQ Web",
     matches: [
       "https://wx.qq.com/*",
       "https://wx2.qq.com/*",
