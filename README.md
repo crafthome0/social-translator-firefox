@@ -8,7 +8,7 @@ A browser extension that translates posts, messages, and documents inline on 20 
 
 ### Supported sites
 
-All 20 sites are on by default: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, Tencent (`news.qq.com`, `new.qq.com`), Toutiao, Weibo, Baidu Tieba, Telegraph, Telegram Web, Weixin / QQ Web, Mail.ru, VK, Tencent Docs, Notion, Niconico, Yahoo Japan (News, Search, front page), Zhihu. Turn any site off in the popup; disabled sites and text kinds are left alone.
+All 20 sites in the table below are on by default. Turn any site off in the popup; disabled sites and text kinds are left alone.
 
 ### Translation mode
 
@@ -75,7 +75,28 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 
 ### Supported URLs
 
-`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://tieba.baidu.com/*`, `https://telegra.ph/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`, `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*`, `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*`, `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*`
+| Site | URLs |
+| --- | --- |
+| Discord | `https://discord.com/*` |
+| X | `https://x.com/*` |
+| Douyin | `https://www.douyin.com/*` |
+| Xiaohongshu | `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*` |
+| bilibili | `https://www.bilibili.com/*`, `https://t.bilibili.com/*` |
+| KOOK | `https://www.kookapp.cn/*` |
+| Tencent | `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*` |
+| Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*` |
+| Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*` |
+| Baidu Tieba | `https://tieba.baidu.com/*` |
+| Telegraph | `https://telegra.ph/*` |
+| Telegram Web | `https://web.telegram.org/*` |
+| Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*` |
+| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
+| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
+| Tencent Docs | `https://docs.qq.com/*` |
+| Notion | `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*` |
+| Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*` |
+| Yahoo Japan (News, Search, front page) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*` |
+| Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
 
 ## 한국어
 
@@ -83,7 +104,7 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 
 ### 지원 사이트
 
-20개 사이트 모두 기본 켜짐입니다: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, Tencent(`news.qq.com`, `new.qq.com`), Toutiao, Weibo, Baidu Tieba, Telegraph, Telegram Web, Weixin / QQ Web, Mail.ru, VK, Tencent Docs, Notion, Niconico, Yahoo Japan(News, Search, 첫 화면), Zhihu. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다.
+아래 표의 20개 사이트 모두 기본 켜짐입니다. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다.
 
 ### 번역 방식
 
@@ -150,4 +171,25 @@ bun run check-build
 
 ### 지원 주소
 
-`https://discord.com/*`, `https://x.com/*`, `https://www.douyin.com/*`, `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*`, `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://www.kookapp.cn/*`, `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*`, `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://tieba.baidu.com/*`, `https://telegra.ph/*`, `https://web.telegram.org/*`, `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://docs.qq.com/*`, `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*`, `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*`, `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*`, `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*`
+| 사이트 | 주소 |
+| --- | --- |
+| Discord | `https://discord.com/*` |
+| X | `https://x.com/*` |
+| Douyin | `https://www.douyin.com/*` |
+| Xiaohongshu | `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*` |
+| bilibili | `https://www.bilibili.com/*`, `https://t.bilibili.com/*` |
+| KOOK | `https://www.kookapp.cn/*` |
+| Tencent | `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*` |
+| Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*` |
+| Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*` |
+| Baidu Tieba | `https://tieba.baidu.com/*` |
+| Telegraph | `https://telegra.ph/*` |
+| Telegram Web | `https://web.telegram.org/*` |
+| Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*` |
+| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
+| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
+| Tencent Docs | `https://docs.qq.com/*` |
+| Notion | `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*` |
+| Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*` |
+| Yahoo Japan(News, Search, 첫 화면) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*` |
+| Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
