@@ -8,7 +8,7 @@ A browser extension that translates posts, messages, and documents inline on 14 
 
 ### Supported sites
 
-All 14 sites are on by default: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, 腾讯网 (`news.qq.com`, `new.qq.com`), Toutiao, Telegram Web, Weixin/QQ web, Mail.ru, VK, Tencent Docs, Notion. Turn any site off in the popup; disabled sites and text kinds are left alone.
+All 14 sites are on by default: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, Tencent (`news.qq.com`, `new.qq.com`), Toutiao, Telegram Web, Weixin/QQ web, Mail.ru, VK, Tencent Docs, Notion. Turn any site off in the popup; disabled sites and text kinds are left alone.
 
 ### Translation mode
 
@@ -76,7 +76,7 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 
 ### 지원 사이트
 
-14개 사이트 모두 기본 켜짐입니다: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, 腾讯网(`news.qq.com`, `new.qq.com`), Toutiao, Telegram Web, Weixin/QQ 웹, Mail.ru, VK, Tencent Docs, Notion. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다.
+14개 사이트 모두 기본 켜짐입니다: Discord, X, Douyin, Xiaohongshu, bilibili, KOOK, Tencent(`news.qq.com`, `new.qq.com`), Toutiao, Telegram Web, Weixin/QQ 웹, Mail.ru, VK, Tencent Docs, Notion. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다.
 
 ### 번역 방식
 

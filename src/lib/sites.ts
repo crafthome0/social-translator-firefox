@@ -49,7 +49,7 @@ export const SITES: readonly SiteInfo[] = [
   { id: "kook", label: "KOOK", matches: ["https://www.kookapp.cn/*"], defaultEnabled: true },
   {
     id: "qqnews",
-    label: "腾讯网",
+    label: "Tencent",
     matches: ["https://news.qq.com/*", "https://new.qq.com/*", "https://www.qq.com/*"],
     defaultEnabled: true,
   },

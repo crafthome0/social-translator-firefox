@@ -124,6 +124,17 @@ describe("sites", () => {
   test("all 14 sites default on", () => {
     for (const site of SITES) expect(site.defaultEnabled).toBe(true);
   });
+
+  test("shows qqnews as Tencent while keeping its id, addresses, and Tencent Docs", () => {
+    const qqnews = SITES.find((site) => site.id === "qqnews");
+    expect(qqnews?.label).toBe("Tencent");
+    expect(qqnews?.matches).toEqual([
+      "https://news.qq.com/*",
+      "https://new.qq.com/*",
+      "https://www.qq.com/*",
+    ]);
+    expect(SITES.find((site) => site.id === "tencentdocs")?.label).toBe("Tencent Docs");
+  });
 });
 
 describe("settings", () => {
