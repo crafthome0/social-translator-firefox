@@ -22,14 +22,21 @@ export function isProviderId(value: unknown): value is ProviderId {
 }
 
 export class TranslationError extends Error {
+  /** Delay the server asked for before retrying, in milliseconds. */
+  readonly retryAfterMs: number | undefined;
+  /** The server is overloaded or rate limiting; retrying later may succeed. */
+  readonly overloaded: boolean | undefined;
+
   constructor(
     message: string,
     readonly provider: ProviderId,
     readonly reason: TranslationErrorReason,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; retryAfterMs?: number | undefined; overloaded?: boolean | undefined },
   ) {
     super(message, options);
     this.name = "TranslationError";
+    this.retryAfterMs = options?.retryAfterMs;
+    this.overloaded = options?.overloaded;
   }
 }
 

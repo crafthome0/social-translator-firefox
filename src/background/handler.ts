@@ -93,17 +93,30 @@ async function translate(request: TranslateBatchRequest): Promise<TranslateResul
  * Uses exactly the provider the user chose. A failure is returned as an error;
  * text is never silently sent to a different engine.
  */
+const isAiProvider = (provider: ProviderId): provider is "openai-compatible" | "codex" =>
+  provider === "openai-compatible" || provider === "codex";
+
 async function translateWith(
   provider: ProviderId,
   texts: readonly string[],
   targetLanguage: string,
   sourceLanguage?: string,
 ): Promise<TranslateResult[]> {
-  await acquireTranslationSlot(provider);
-  try {
-    return await translateInSlot(provider, texts, targetLanguage, sourceLanguage);
-  } finally {
-    releaseTranslationSlot(provider);
+  const attempts = isAiProvider(provider) ? MAX_OVERLOAD_ATTEMPTS : 1;
+  for (let attempt = 1; ; attempt += 1) {
+    await acquireTranslationSlot(provider);
+    try {
+      const results = await translateInSlot(provider, texts, targetLanguage, sourceLanguage);
+      if (isAiProvider(provider)) recordTranslationSuccess(provider);
+      return results;
+    } catch (error) {
+      if (!isAiProvider(provider) || !(error instanceof TranslationError)) throw error;
+      if (error.reason !== "rate-limit" && error.overloaded !== true) throw error;
+      const delayMs = recordTranslationOverload(provider, error, attempt);
+      if (attempt >= attempts || delayMs > MAX_INLINE_RETRY_WAIT_MS) throw error;
+    } finally {
+      releaseTranslationSlot(provider);
+    }
   }
 }
 
@@ -190,16 +203,24 @@ function isTranslationErrorInfo(value: unknown): value is TranslationErrorInfo {
   return record.baseUrl === undefined || typeof record.baseUrl === "string";
 }
 
+const MAX_AI_CONCURRENT_TRANSLATIONS = 12;
 const MAX_CONCURRENT_TRANSLATIONS: Record<ProviderId, number> = {
   "google-free": 2,
   "google-official": 2,
-  "openai-compatible": 6,
-  codex: 6,
+  "openai-compatible": MAX_AI_CONCURRENT_TRANSLATIONS,
+  codex: MAX_AI_CONCURRENT_TRANSLATIONS,
 };
+const MAX_OVERLOAD_ATTEMPTS = 3;
+const DEFAULT_RETRY_BASE_MS = 250;
+const MAX_INLINE_RETRY_WAIT_MS = 5_000;
 
 interface TranslationSlots {
   active: number;
+  limit: number;
+  max: number;
   waiters: (() => void)[];
+  cooldownUntil: number;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 const translationSlots = new Map<ProviderId, TranslationSlots>();
@@ -207,29 +228,76 @@ const translationSlots = new Map<ProviderId, TranslationSlots>();
 function slotsFor(provider: ProviderId): TranslationSlots {
   let slots = translationSlots.get(provider);
   if (!slots) {
-    slots = { active: 0, waiters: [] };
+    const max = MAX_CONCURRENT_TRANSLATIONS[provider];
+    slots = { active: 0, limit: max, max, waiters: [], cooldownUntil: 0, timer: undefined };
     translationSlots.set(provider, slots);
   }
   return slots;
 }
 
+function pumpTranslationSlots(slots: TranslationSlots): void {
+  if (slots.timer !== undefined) {
+    clearTimeout(slots.timer);
+    slots.timer = undefined;
+  }
+  if (slots.waiters.length === 0) return;
+  const now = Date.now();
+  if (now < slots.cooldownUntil) {
+    slots.timer = setTimeout(() => {
+      slots.timer = undefined;
+      pumpTranslationSlots(slots);
+    }, slots.cooldownUntil - now);
+    return;
+  }
+  while (slots.active < slots.limit && slots.waiters.length > 0) {
+    slots.active += 1;
+    slots.waiters.shift()!();
+  }
+}
+
 function acquireTranslationSlot(provider: ProviderId): Promise<void> {
   const slots = slotsFor(provider);
-  if (slots.active < MAX_CONCURRENT_TRANSLATIONS[provider]) {
+  if (slots.active < slots.limit && Date.now() >= slots.cooldownUntil) {
     slots.active += 1;
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
     slots.waiters.push(resolve);
+    pumpTranslationSlots(slots);
   });
 }
 
 function releaseTranslationSlot(provider: ProviderId): void {
   const slots = slotsFor(provider);
-  const next = slots.waiters.shift();
-  // Hand the slot straight to the next waiter so the active count stays capped.
-  if (next) next();
-  else slots.active -= 1;
+  slots.active -= 1;
+  pumpTranslationSlots(slots);
+}
+
+function recordTranslationOverload(provider: ProviderId, error: TranslationError, attempt: number): number {
+  const slots = slotsFor(provider);
+  slots.limit = Math.max(1, Math.floor(slots.limit / 2));
+  const delayMs =
+    error.retryAfterMs !== undefined
+      ? Math.max(0, error.retryAfterMs)
+      : DEFAULT_RETRY_BASE_MS * 2 ** (attempt - 1);
+  slots.cooldownUntil = Math.max(slots.cooldownUntil, Date.now() + delayMs);
+  pumpTranslationSlots(slots);
+  return delayMs;
+}
+
+function recordTranslationSuccess(provider: ProviderId): void {
+  const slots = slotsFor(provider);
+  if (Date.now() < slots.cooldownUntil || slots.limit >= slots.max) return;
+  slots.limit += 1;
+  pumpTranslationSlots(slots);
+}
+
+/** Clears queued slots and adaptive limits between tests. */
+export function resetTranslationSlots(): void {
+  for (const slots of translationSlots.values()) {
+    if (slots.timer !== undefined) clearTimeout(slots.timer);
+  }
+  translationSlots.clear();
 }
 
 function parseMessage(value: unknown): BackgroundRequest | null {

@@ -202,6 +202,21 @@ describe("openai-compatible provider", () => {
     expect((error as TranslationError).provider).toBe("openai-compatible");
   });
 
+  test("exposes Retry-After milliseconds on rate limit and overload errors", async () => {
+    const config = { baseUrl: "https://llm.example.com/v1", apiKey: "k", model: "m" };
+    installFetch(() => new Response("", { status: 429, headers: { "Retry-After": "2" } }));
+    const limited = await translateOpenAi(["Hello"], "ko", config).catch((error: unknown) => error);
+    expect(limited).toBeInstanceOf(TranslationError);
+    expect((limited as TranslationError).reason).toBe("rate-limit");
+    expect((limited as TranslationError).retryAfterMs).toBe(2000);
+
+    installFetch(() => new Response("", { status: 503, headers: { "Retry-After": "0.5" } }));
+    const overloaded = await translateOpenAi(["Hello"], "ko", config).catch((error: unknown) => error);
+    expect(overloaded).toBeInstanceOf(TranslationError);
+    expect((overloaded as TranslationError).overloaded).toBe(true);
+    expect((overloaded as TranslationError).retryAfterMs).toBe(500);
+  });
+
   test("maps rate limit and auth failures without leaking the key", async () => {
     installFetch(() => new Response("", { status: 429 }));
     const limited = await translateOpenAi(["a"], "ko", {

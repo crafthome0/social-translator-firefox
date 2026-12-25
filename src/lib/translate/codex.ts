@@ -11,6 +11,7 @@ import {
   fetchWithTimeout,
   isTimeoutError,
   MODELS_TIMEOUT_MS,
+  parseRetryAfterMs,
   readErrorDetail,
   TRANSLATION_TIMEOUT_MS,
   withTimeout,
@@ -242,10 +243,13 @@ async function readResponseText(response: Response): Promise<string> {
     } else if (event.type === "response.incomplete") {
       throw new TranslationError("Codex response was incomplete", "codex", "unknown");
     } else if (event.type === "response.failed" || event.type === "error") {
+      const code = extractErrorCode(event);
+      const overloaded = /rate.?limit|overload|too.?many.?requests/i.test(code);
       throw new TranslationError(
-        `Codex request failed (${extractErrorCode(event)})`,
+        `Codex request failed (${code})`,
         "codex",
-        "unknown",
+        overloaded ? "rate-limit" : "unknown",
+        overloaded ? { overloaded: true } : undefined,
       );
     }
   }
@@ -295,10 +299,19 @@ async function statusError(response: Response): Promise<TranslationError> {
     return new TranslationError(`Codex authentication failed (HTTP ${String(status)})${suffix}`, "codex", "auth");
   }
   if (status === 429) {
-    return new TranslationError(`Codex rate limit exceeded (HTTP 429)${suffix}`, "codex", "rate-limit");
+    return new TranslationError(`Codex rate limit exceeded (HTTP 429)${suffix}`, "codex", "rate-limit", {
+      retryAfterMs: parseRetryAfterMs(response),
+      overloaded: true,
+    });
   }
   if (status >= 500) {
-    return new TranslationError(`Codex service error (HTTP ${String(status)})${suffix}`, "codex", "network");
+    const overloaded = status === 502 || status === 503 || status === 504 || status === 529;
+    return new TranslationError(
+      `Codex service error (HTTP ${String(status)})${suffix}`,
+      "codex",
+      "network",
+      overloaded ? { retryAfterMs: parseRetryAfterMs(response), overloaded: true } : undefined,
+    );
   }
   return new TranslationError(`Codex request failed (HTTP ${String(status)})${suffix}`, "codex", "unknown");
 }

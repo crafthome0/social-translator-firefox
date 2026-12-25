@@ -10,6 +10,7 @@ import {
   fetchWithTimeout,
   isTimeoutError,
   MODELS_TIMEOUT_MS,
+  parseRetryAfterMs,
   readErrorDetail,
   TRANSLATION_TIMEOUT_MS,
   withTimeout,
@@ -222,10 +223,19 @@ async function statusError(response: Response): Promise<TranslationError> {
     return new TranslationError(`authentication failed (HTTP ${String(status)})${suffix}`, "openai-compatible", "auth");
   }
   if (status === 429) {
-    return new TranslationError(`rate limit exceeded (HTTP 429)${suffix}`, "openai-compatible", "rate-limit");
+    return new TranslationError(`rate limit exceeded (HTTP 429)${suffix}`, "openai-compatible", "rate-limit", {
+      retryAfterMs: parseRetryAfterMs(response),
+      overloaded: true,
+    });
   }
   if (status >= 500) {
-    return new TranslationError(`server error (HTTP ${String(status)})${suffix}`, "openai-compatible", "network");
+    const overloaded = status === 502 || status === 503 || status === 504 || status === 529;
+    return new TranslationError(
+      `server error (HTTP ${String(status)})${suffix}`,
+      "openai-compatible",
+      "network",
+      overloaded ? { retryAfterMs: parseRetryAfterMs(response), overloaded: true } : undefined,
+    );
   }
   return new TranslationError(`request failed (HTTP ${String(status)})${suffix}`, "openai-compatible", "unknown");
 }

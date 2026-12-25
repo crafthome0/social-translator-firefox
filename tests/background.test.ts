@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { handleMessage, type Sender } from "../src/background/handler";
+import { handleMessage, resetTranslationSlots, type Sender } from "../src/background/handler";
 import { vaultGet, vaultSet } from "../src/lib/vault";
 import {
   clearVault,
@@ -22,6 +22,7 @@ const items = (rows: [translated: string, sourceLanguage: string][]) =>
 beforeEach(async () => {
   await clearVault();
   env = installBrowser();
+  resetTranslationSlots();
 });
 
 async function send(message: unknown, sender: Sender) {
@@ -191,7 +192,7 @@ describe("background message handling", () => {
     for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
   });
 
-  test("limits AI engines to 6 concurrent requests per engine without blocking Google", async () => {
+  test("limits AI engines to 12 concurrent requests per engine without blocking Google", async () => {
     env.sync.data.settings = {
       preferredProvider: "openai-compatible",
       openaiBaseUrl: "https://llm.example.com/v1",
@@ -218,7 +219,7 @@ describe("background message handling", () => {
       }
       return jsonResponse([["안녕"], ["en"]]);
     });
-    const pending = Array.from({ length: 8 }, (_, index) =>
+    const pending = Array.from({ length: 14 }, (_, index) =>
       send(
         {
           kind: "translate-batch",
@@ -230,8 +231,8 @@ describe("background message handling", () => {
       ),
     );
     await sleep(20);
-    expect(calls.filter((call) => call.url.includes("llm.example.com"))).toHaveLength(6);
-    expect(maxInFlight).toBe(6);
+    expect(calls.filter((call) => call.url.includes("llm.example.com"))).toHaveLength(12);
+    expect(maxInFlight).toBe(12);
 
     const google = await send(
       { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "google-free" },
@@ -240,19 +241,19 @@ describe("background message handling", () => {
     expect(google.reply).toMatchObject({ ok: true, value: [{ translated: "안녕", provider: "google-free" }] });
     expect(calls.filter((call) => call.url.includes("translate-pa.googleapis.com"))).toHaveLength(1);
 
-    for (let index = 0; index < 6; index += 1) {
+    for (let index = 0; index < 12; index += 1) {
       while (gates.length <= index) await sleep(5);
       gates[index]!();
     }
-    while (gates.length < 8) await sleep(5);
-    expect(calls.filter((call) => call.url.includes("llm.example.com"))).toHaveLength(8);
-    for (let index = 6; index < 8; index += 1) gates[index]!();
+    while (gates.length < 14) await sleep(5);
+    expect(calls.filter((call) => call.url.includes("llm.example.com"))).toHaveLength(14);
+    for (let index = 12; index < 14; index += 1) gates[index]!();
     const replies = await Promise.all(pending);
     for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
-    expect(maxInFlight).toBe(6);
+    expect(maxInFlight).toBe(12);
   });
 
-  test("limits Codex to 6 concurrent requests per engine", async () => {
+  test("limits Codex to 12 concurrent requests per engine", async () => {
     env.sync.data.settings = { preferredProvider: "codex", codexModel: "gpt-6.3-astra" };
     await vaultSet("codexAuth", {
       accessToken: "access-1",
@@ -277,7 +278,7 @@ describe("background message handling", () => {
           );
         }),
     );
-    const pending = Array.from({ length: 7 }, (_, index) =>
+    const pending = Array.from({ length: 13 }, (_, index) =>
       send(
         {
           kind: "translate-batch",
@@ -289,18 +290,18 @@ describe("background message handling", () => {
       ),
     );
     await sleep(20);
-    expect(calls).toHaveLength(6);
-    expect(gates).toHaveLength(6);
+    expect(calls).toHaveLength(12);
+    expect(gates).toHaveLength(12);
 
     gates[0]!();
-    while (gates.length < 7) await sleep(5);
-    expect(calls).toHaveLength(7);
-    for (let index = 1; index < 7; index += 1) gates[index]!();
+    while (gates.length < 13) await sleep(5);
+    expect(calls).toHaveLength(13);
+    for (let index = 1; index < 13; index += 1) gates[index]!();
     const replies = await Promise.all(pending);
     for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
   });
 
-  test("returns 429 as an error without retrying or falling back", async () => {
+  test("returns persistent 429 as an error after bounded retries without falling back", async () => {
     env.sync.data.settings = {
       preferredProvider: "openai-compatible",
       openaiBaseUrl: "https://llm.example.com/v1",
@@ -311,14 +312,17 @@ describe("background message handling", () => {
       openaiApiKey: "sk-openai",
       openaiApiKeyOrigin: "https://llm.example.com",
     });
-    const calls = installFetch(() => new Response("slow down", { status: 429 }));
+    const calls = installFetch(
+      () => new Response("slow down", { status: 429, headers: { "Retry-After": "0" } }),
+    );
     const openai = await send(
       { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "openai-compatible" },
       tabSender,
     );
     expect(openai.reply).toMatchObject({ ok: false });
     expect((openai.reply as { error: string }).error).toContain("rate limit exceeded (HTTP 429)");
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(3);
+    expect(calls.every((call) => call.url.includes("llm.example.com"))).toBe(true);
 
     env.sync.data.settings = { preferredProvider: "codex", codexModel: "gpt-6.3-astra" };
     await vaultSet("codexAuth", {
@@ -330,14 +334,17 @@ describe("background message handling", () => {
       planType: "",
       expiresAt: Date.now() + 3_600_000,
     });
-    const codexCalls = installFetch(() => new Response("", { status: 429 }));
+    const codexCalls = installFetch(
+      () => new Response("", { status: 429, headers: { "Retry-After": "0" } }),
+    );
     const codex = await send(
       { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "codex" },
       tabSender,
     );
     expect(codex.reply).toMatchObject({ ok: false });
     expect((codex.reply as { error: string }).error).toContain("Codex rate limit exceeded (HTTP 429)");
-    expect(codexCalls).toHaveLength(1);
+    expect(codexCalls).toHaveLength(3);
+    expect(codexCalls.every((call) => call.url.includes("/backend-api/codex/responses"))).toBe(true);
 
     // The failed request released its slot, so the next request still runs.
     env.sync.data.settings = {
@@ -351,6 +358,175 @@ describe("background message handling", () => {
       tabSender,
     );
     expect(retry.reply).toMatchObject({ ok: true, value: [{ translated: "안녕", provider: "openai-compatible" }] });
+  });
+
+  test("retries 429 after Retry-After and keeps every text in the batch", async () => {
+    env.sync.data.settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://llm.example.com/v1",
+      openaiModel: "m",
+    };
+    await vaultSet("providerSecrets", {
+      googleApiKey: "",
+      openaiApiKey: "sk-openai",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
+    const times: number[] = [];
+    let attempt = 0;
+    const calls = installFetch(() => {
+      times.push(Date.now());
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response("slow down", { status: 429, headers: { "Retry-After": "0.05" } });
+      }
+      return jsonResponse({
+        choices: [{ message: { content: items([["하나", "en"], ["둘", "ja"]]) } }],
+      });
+    });
+    const { reply } = await send(
+      {
+        kind: "translate-batch",
+        texts: ["One", "Two"],
+        targetLanguage: "ko",
+        preferredProvider: "openai-compatible",
+      },
+      tabSender,
+    );
+    expect(reply).toMatchObject({
+      ok: true,
+      value: [
+        { translated: "하나", sourceLanguage: "en", provider: "openai-compatible" },
+        { translated: "둘", sourceLanguage: "ja", provider: "openai-compatible" },
+      ],
+    });
+    expect(calls).toHaveLength(2);
+    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(40);
+  });
+
+  test("reduces AI concurrency on 429 and restores it one success at a time", async () => {
+    env.sync.data.settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://llm.example.com/v1",
+      openaiModel: "m",
+    };
+    await vaultSet("providerSecrets", {
+      googleApiKey: "",
+      openaiApiKey: "sk-openai",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
+    let attempts = 0;
+    const seed = installFetch(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response("slow down", { status: 429, headers: { "Retry-After": "0" } });
+      }
+      return jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] });
+    });
+    const seeded = await send(
+      { kind: "translate-batch", texts: ["Seed"], targetLanguage: "ko", preferredProvider: "openai-compatible" },
+      tabSender,
+    );
+    expect(seeded.reply).toMatchObject({ ok: true });
+    expect(seed).toHaveLength(2);
+
+    // 12 -> halved to 6 on the 429, then +1 on the success: 7 requests may run now.
+    const gates: (() => void)[] = [];
+    const gated = installFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          gates.push(() => resolve(jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] })));
+        }),
+    );
+    const pending = Array.from({ length: 8 }, (_, index) =>
+      send(
+        {
+          kind: "translate-batch",
+          texts: [`After ${String(index)}`],
+          targetLanguage: "ko",
+          preferredProvider: "openai-compatible",
+        },
+        tabSender,
+      ),
+    );
+    await sleep(20);
+    expect(gated).toHaveLength(7);
+
+    gates[0]!();
+    while (gates.length < 8) await sleep(5);
+    expect(gated).toHaveLength(8);
+    for (let index = 1; index < 8; index += 1) gates[index]!();
+    const replies = await Promise.all(pending);
+    for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
+  });
+
+  test("retries an overloaded 503 response", async () => {
+    env.sync.data.settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://llm.example.com/v1",
+      openaiModel: "m",
+    };
+    await vaultSet("providerSecrets", {
+      googleApiKey: "",
+      openaiApiKey: "sk-openai",
+      openaiApiKeyOrigin: "https://llm.example.com",
+    });
+    let attempts = 0;
+    const calls = installFetch(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response("overloaded", { status: 503, headers: { "Retry-After": "0" } });
+      }
+      return jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] });
+    });
+    const { reply } = await send(
+      { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "openai-compatible" },
+      tabSender,
+    );
+    expect(reply).toMatchObject({ ok: true, value: [{ translated: "안녕", provider: "openai-compatible" }] });
+    expect(calls).toHaveLength(2);
+  });
+
+  test("retries Codex 429 after Retry-After", async () => {
+    env.sync.data.settings = { preferredProvider: "codex", codexModel: "gpt-6.3-astra" };
+    await vaultSet("codexAuth", {
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
+      idToken: "",
+      accountId: "acct-1",
+      email: "",
+      planType: "",
+      expiresAt: Date.now() + 3_600_000,
+    });
+    const times: number[] = [];
+    let attempts = 0;
+    const calls = installFetch(() => {
+      times.push(Date.now());
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response("", { status: 429, headers: { "Retry-After": "0.05" } });
+      }
+      return sseResponse([
+        { type: "response.output_text.delta", delta: items([["안녕", "en"]]) },
+        { type: "response.completed", response: { output: [] } },
+      ]);
+    });
+    const { reply } = await send(
+      { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "codex" },
+      tabSender,
+    );
+    expect(reply).toMatchObject({ ok: true, value: [{ translated: "안녕", provider: "codex" }] });
+    expect(calls).toHaveLength(2);
+    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(40);
+  });
+
+  test("does not retry Google rate limits", async () => {
+    const calls = installFetch(() => new Response("", { status: 429 }));
+    const { reply } = await send(
+      { kind: "translate-batch", texts: ["Hi"], targetLanguage: "ko", preferredProvider: "google-free" },
+      tabSender,
+    );
+    expect(reply).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(1);
   });
 
   test("passes multi-text batches to the model and keeps order", async () => {

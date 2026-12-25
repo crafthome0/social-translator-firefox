@@ -38,6 +38,18 @@ export function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 }
 
+/** Reads a Retry-After header (seconds or HTTP date) as a millisecond delay. */
+export function parseRetryAfterMs(response: Response, now = Date.now()): number | undefined {
+  const raw = response.headers.get("Retry-After");
+  if (raw === null) return undefined;
+  const value = raw.trim();
+  if (value === "") return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
+}
+
 /**
  * Extracts a short, user-safe server error message for request validation failures
  * (400/422), such as a model rejecting the selected reasoning effort.
