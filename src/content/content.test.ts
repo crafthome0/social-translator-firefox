@@ -282,10 +282,12 @@ describe("auto mode leaves nothing to press", () => {
   }
 
   test("text expanded while its translation was on the way", async () => {
-    page = await openPage(PUBLIC, post("珍贵画面"), { replyDelay: 600 });
+    page = await openPage(PUBLIC, post("珍贵画面"), { replyDelay: 600, realSweep: true });
     await page.run(`post.firstChild.data = "珍贵画面，全文在此"`);
     await sweep();
-    await settle();
+    // The late reply is for the short text, so the long one is still there.
+    expect(await page.run<string>("post.textContent")).toBe("珍贵画面，全文在此");
+    await page.run(`new Promise((done) => setTimeout(done, 3600))`);
     expect(await page.run<string>("post.textContent")).toBe("번역:珍贵画面，全文在此");
     await page.run("changeSettings({ enabled: false })");
     expect(await page.run<string>("post.textContent")).toBe("珍贵画面，全文在此");

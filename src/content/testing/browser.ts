@@ -41,7 +41,7 @@ const layerItems = (tag: string) =>
 export async function openPage(
   url: string,
   html: string,
-  options: { settings?: object; replyDelay?: number } = {},
+  options: { settings?: object; replyDelay?: number; realSweep?: boolean } = {},
 ): Promise<Page> {
   const built = await Bun.build({
     entrypoints: [ENTRY],
@@ -54,9 +54,9 @@ export async function openPage(
   await view.navigate("data:text/html,<!doctype html><title>fixture</title>");
   const run = <T>(expression: string) => view.evaluate(expression) as Promise<T>;
   await run(`(async () => {
-    // The 3 s sweep, ten times faster.
+    // The 3 s sweep, ten times faster unless a test needs the gap between two of them.
     const interval = window.setInterval;
-    window.setInterval = (callback, delay) => interval(callback, delay / 10);
+    window.setInterval = (callback, delay) => interval(callback, delay / ${options.realSweep ? 1 : 10});
     window.fakeLocation = { href: ${JSON.stringify(url)} };
     document.body.setHTMLUnsafe(${JSON.stringify(html)});
     window.initialHtml = document.body.innerHTML;
