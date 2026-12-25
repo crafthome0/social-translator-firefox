@@ -47,6 +47,8 @@ const REQUIRED_MATCHES = [
   "https://www.nicovideo.jp/*",
   "https://nicovideo.jp/*",
   "https://live.nicovideo.jp/*",
+  "https://www.yahoo.co.jp/*",
+  "https://yahoo.co.jp/*",
   "https://news.yahoo.co.jp/*",
   "https://search.yahoo.co.jp/*",
   "https://www.zhihu.com/*",

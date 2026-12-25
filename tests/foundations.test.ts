@@ -91,6 +91,8 @@ describe("sites", () => {
       "https://www.nicovideo.jp/*",
       "https://nicovideo.jp/*",
       "https://live.nicovideo.jp/*",
+      "https://www.yahoo.co.jp/*",
+      "https://yahoo.co.jp/*",
       "https://news.yahoo.co.jp/*",
       "https://search.yahoo.co.jp/*",
       "https://www.zhihu.com/*",
@@ -152,6 +154,8 @@ describe("sites", () => {
     const yahoojapan = SITES.find((site) => site.id === "yahoojapan");
     expect(yahoojapan?.label).toBe("Yahoo Japan");
     expect(yahoojapan?.matches).toEqual([
+      "https://www.yahoo.co.jp/*",
+      "https://yahoo.co.jp/*",
       "https://news.yahoo.co.jp/*",
       "https://search.yahoo.co.jp/*",
     ]);
