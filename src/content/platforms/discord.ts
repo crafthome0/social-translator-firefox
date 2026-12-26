@@ -71,8 +71,8 @@ const NAME_SELECTORS = [
 
 /**
  * Copies of the header text that Discord renders for screen readers and clipboard
- * use: `hiddenVisually_*` holds "Server Tag: 爹爹来了" and `copyOnlyText_*` holds
- * "[爹爹来了],". They are invisible duplicates, so translating them spends requests
+ * use: `hiddenVisually_*` holds "Server Tag: 示例标签" and `copyOnlyText_*` holds
+ * "[示例标签],". They are invisible duplicates, so translating them spends requests
  * on text no one reads and desyncs the copy output from the screen.
  */
 const NAME_DECOY_SELECTOR = '[class*="hiddenVisually"], [class*="copyOnlyText"]';
@@ -128,7 +128,7 @@ const EMBED_SELECTORS = [
 export const discordAdapter: PlatformAdapter = {
   id: "discord",
   privateSidebar: true,
-  isPrivate: isPrivateScreen,
+  isPrivate: (el) => isPrivateScreen(el) || el.closest(PRIVATE_LABEL_SELECTOR) !== null,
 
   matches(url) {
     return url.hostname === "discord.com" && url.pathname.startsWith("/channels/");
@@ -192,6 +192,10 @@ const PRIVATE_SCREEN_SELECTOR = [
   ),
   '[aria-label*="settings" i]',
 ].join(",");
+
+/** The user's own bar at the bottom, their servers, and the people they talk to. */
+const PRIVATE_LABEL_SELECTOR =
+  '[class*="panels_"], [class*="nameTag"], [class*="avatarWrapper"], [class*="guilds_"], [data-list-item-id^="guildsnav"], [class*="member_"], [href^="/channels/@me/"]';
 
 function isPrivateScreen(el: HTMLElement): boolean {
   return (
@@ -302,7 +306,7 @@ function findPopouts(): Target[] {
   const seen = new Set<HTMLElement>();
   for (const layer of document.querySelectorAll<HTMLElement>(POPOUT_SELECTOR)) {
     // The leaves, not the header: measured, the header's own text is
-    // "大号商大号商 — 6" — the visible role name plus a hidden copy plus the
+    // "示例组示例组 — 6" — the visible role name plus a hidden copy plus the
     // member count, so translating it as one string would swallow all three.
     const headers = [...layer.querySelectorAll<HTMLElement>(POPOUT_HEADER_SELECTOR)]
       .flatMap((header) => [...header.querySelectorAll<HTMLElement>("*")])

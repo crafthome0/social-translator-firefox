@@ -24,8 +24,10 @@ export interface SiteSpec {
   readEditable?: boolean;
   isChat?: boolean;
   privateSidebar?: boolean;
-  /** Lists of people, conversations or files, whose rows look like buttons. */
+  /** Lists of people, conversations or files, whose rows look like buttons, and documents themselves. */
   privateLists?: string;
+  /** The site's own one-word paths. Any other one is somebody's page. */
+  sections?: readonly string[];
 }
 
 export function defineSite(spec: SiteSpec): PlatformAdapter {
@@ -34,7 +36,9 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     ...(spec.display ? { display: spec.display } : {}),
     ...(spec.isChat ? { isChat: true } : {}),
     ...(spec.privateSidebar ? { privateSidebar: true } : {}),
-    isPrivate: (el) => !!spec.privateLists && el.closest(spec.privateLists) !== null,
+    isPrivate: (el) =>
+      (!!spec.privateLists && el.closest(spec.privateLists) !== null) || (spec.readEditable === true && isDocumentName(el)),
+    ...(spec.sections ? { isProfileLink: (_link, path) => isHandle(path, spec.sections!) } : {}),
 
     matches: ({ hostname }) =>
       spec.hosts.some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)),
@@ -68,6 +72,18 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
       return targets;
     },
   };
+}
+
+/** `/somebody`, unless it is one of the site's own sections. */
+export function isHandle(path: string, sections: readonly string[]): boolean {
+  const word = /^\/([\w.]+)\/?$/.exec(path)?.[1];
+  return word !== undefined && !word.endsWith(".php") && !sections.includes(word.toLowerCase());
+}
+
+/** The window is titled after the open document, whose name is also on a button. */
+function isDocumentName(el: HTMLElement): boolean {
+  const label = (el.textContent ?? "").trim();
+  return label !== "" && document.title.startsWith(label) && /^(?:$|[\s\-–—|])/.test(document.title.slice(label.length));
 }
 
 const INLINE = "a, abbr, b, bdi, bdo, code, em, font, i, label, mark, s, small, span, strong, sub, sup, u";

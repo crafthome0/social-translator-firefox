@@ -204,6 +204,10 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "vk",
     hosts: ["vk.com", "vk.ru", "m.vk.com", "m.vk.ru"],
+    sections: [
+      ..."feed im friends groups video videos clips audio audios music apps games market services docs photos albums".split(" "),
+      ..."fave bookmarks support help about jobs dev terms privacy join login restore ads calls mail stickers menu discover".split(" "),
+    ],
     rules: [
       // Seen: community walls on desktop and mobile. Private messages are not targeted.
       { kind: "post", selector: '[data-testid="showmoretext-in"], [data-testid="showmoretext-in-expanded"]' },
@@ -229,7 +233,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     id: "mailru",
     hosts: ["e.mail.ru"],
     privateSidebar: true,
-    privateLists: '[class*="llc" i], [class*="letter-list" i], [class*="dataset" i], [class*="contact" i]',
+    privateLists: '[class*="llc" i], [class*="letter-list" i], [class*="dataset" i], [class*="contact" i], [class*="letter-body" i], [class*="letter__body" i]',
     display: "overlay",
     // Guess: webmail needs a login, including whether a letter sits in an iframe.
     rules: [{ kind: "post", selector: ".thread-subject, .letter-body, .letter__body" }],
@@ -238,7 +242,9 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     id: "telegram",
     hosts: ["web.telegram.org"],
     privateSidebar: true,
-    privateLists: ".chatlist, .chat-list, .ListItem, .search-group, .chat-info, .ChatInfo, .profile-content, .Profile, .reply-markup",
+    privateLists: ".chatlist, .chat-list, .ListItem, .search-group, .chat-info, .ChatInfo, .profile-content, .Profile, .reply-markup, " +
+      ".pinned-container, .pinned-message, .HeaderPinnedMessage, .HeaderPinnedMessageWrapper, .EmbeddedMessage, .reply, .InlineButtons, " +
+      ".peer-title, .fullName, .settings-container, #Settings",
     isChat: true,
     // Source: morethanwords/tweb (/k) and Ajaxy/telegram-tt (/a). Both fill the box for
     // editing a message from its data, but build a quote reply from the text on screen,
@@ -265,6 +271,9 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     id: "tencentdocs",
     hosts: ["docs.qq.com"],
     privateSidebar: true,
+    privateLists:
+      '[data-content-editable-root], [class*="doc-title" i], [class*="doc-name" i], [class*="docname" i], [class*="doc-item" i], ' +
+      '[class*="file-title" i], [class*="file-name" i], [class*="filename" i], [class*="file-item" i], [class*="breadcrumb" i]',
     display: "overlay",
     readEditable: true,
     rules: [
@@ -279,6 +288,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     id: "telegraph",
     hosts: ["telegra.ph"],
     privateSidebar: true,
+    privateLists: ".tl_article_content",
     display: "overlay",
     readEditable: true,
     // Seen on a public article. It is shown in the very Quill editor that its author's
@@ -291,6 +301,9 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     id: "notion",
     hosts: ["www.notion.so", "notion.so", "app.notion.com", ".notion.site"],
     privateSidebar: true,
+    // A document's own tabs and buttons are part of it, and pages, workspaces and folders are named by the user.
+    privateLists:
+      '.notion-page-content, [data-content-editable-root], .notion-sidebar-switcher, [class*="breadcrumb" i], .notion-page-block, .notion-collection-item',
     display: "overlay",
     readEditable: true,
     // Seen on public notion.site pages. The signed-in editor is unverified.

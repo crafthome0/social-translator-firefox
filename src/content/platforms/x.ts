@@ -1,4 +1,5 @@
 import { CAPTION_ATTR, hashtagsEnabled } from "../inplace";
+import { isHandle } from "./site";
 import { queryFirstMatching, type PlatformAdapter, type Target } from "./types";
 
 /**
@@ -113,8 +114,13 @@ const TIMELINE_SELECTORS = [
  */
 const SIDEBAR_CELL_SELECTOR = '[data-testid="UserCell"]';
 
+const SECTIONS = "home explore notifications messages jobs compose settings search privacy login signup logout about download".split(" ");
+
 export const xAdapter: PlatformAdapter = {
   id: "x",
+
+  // A handle has at least four letters. The user's own "Profile" entry leads to one too, but says so in X's words.
+  isProfileLink: (link, path) => path.length > 4 && isHandle(path, SECTIONS) && link.dataset.testid !== "AppTabBar_Profile_Link",
 
   matches(url) {
     return url.hostname === "x.com" || url.hostname === "twitter.com";

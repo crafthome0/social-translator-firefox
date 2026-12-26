@@ -9,10 +9,10 @@ import {
   uninstallStyles,
   type Replacement,
 } from "./inplace";
-import { findMenus } from "./menus";
+import { findMenus, PRESSABLE } from "./menus";
 import { keepAtEnd } from "./scroll";
 import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
-import { EDITOR_ATTRIBUTES, isBeingEdited, isEditable } from "./safety";
+import { EDITOR_ATTRIBUTES, editorsIn, isBeingEdited, isEditable, isEditor, isElement } from "./safety";
 import {
   dropWaiting,
   Dropped,
@@ -20,6 +20,9 @@ import {
   isOverload,
   lastAnswerAt,
   lookUp,
+  resume,
+  retryDelay,
+  scopeOf,
   translate,
   type Job,
   type Output,
@@ -49,8 +52,6 @@ const SWEEP_INTERVAL_MS = 3000;
 const SCAN_DEBOUNCE_MS = 250;
 /** How far ahead of the reader to translate, in screens. */
 const NEAR_MARGIN = 1;
-const RETRY_BASE_MS = 5000;
-const RETRY_MAX_MS = 5 * 60_000;
 /** Over about ten minutes. */
 const MAX_TRIES = 8;
 
@@ -97,7 +98,7 @@ async function main(): Promise<void> {
 
   watchForEditing(document);
   document.addEventListener("scroll", queueScan, { capture: true, passive: true });
-  window.addEventListener("click", lendLabels, { capture: true });
+  watchPresses(window);
   attach();
   queueScan();
 
@@ -161,14 +162,14 @@ function outcomeOf(of: Settings): string {
 
 function syncControls(): void {
   if (!isActive()) return setControls([]);
-  // Discord and X keep their button on each post.
-  const hasPageToggle = adapter !== discordAdapter && adapter !== xAdapter;
-  const translated = [...live.keys()].some((ref) => ref.deref()?.isApplied());
+  // Discord and X keep their button on each post, but a label has none.
+  const hasPostToggles = adapter === discordAdapter || adapter === xAdapter;
+  const translated = [...live].some(([ref, kind]) => (!hasPostToggles || kind === "menu") && ref.deref()?.isApplied());
   setControls([
     ...(settings.translateMode === "manual" || showingOriginal
       ? [{ title: TRANSLATION_TITLE, onClick: translatePage }]
       : []),
-    ...(hasPageToggle && settings.showToggle && translated
+    ...(settings.showToggle && translated
       ? [{ title: ORIGINAL_TITLE, onClick: showOriginalPage }]
       : []),
   ]);
@@ -176,6 +177,7 @@ function syncControls(): void {
 
 function translatePage(): void {
   showingOriginal = false;
+  resume();
   scan({ pressed: settings.translateMode === "manual" });
   syncControls();
 }
@@ -213,40 +215,60 @@ function attach(): void {
   const root = adapter.observeRoot();
   if (!root || root === observed) return;
   observer.disconnect();
-  observer.observe(root, { childList: true, subtree: true });
+  // A chat client writes an edited message into the text that is already there.
+  observer.observe(root, { childList: true, subtree: true, characterData: adapter.isChat === true });
   observed = root;
 }
 
 // Runs before the user can type, so our text never reaches what they save.
 const editingObserver = new MutationObserver((records) => {
-  const editors = new Set(records.map(({ target }) => target).filter(isEditable));
+  // Classes and elements change all the time, and matter only when they make an editor.
+  const attributes = records.filter(({ attributeName }) => attributeName !== null && attributeName !== "class");
+  const editors = [
+    ...attributes.map(({ target }) => target).filter(isEditable),
+    ...records.filter(({ attributeName }) => attributeName === "class").map(({ target }) => target).filter(isEditor),
+    ...records.flatMap(({ addedNodes }) => [...addedNodes].flatMap(editorsIn)),
+  ];
+  if (attributes.length === 0 && editors.length === 0) return;
   // The overlay has nothing to take out of the page. It only drops what the site's rules
   // no longer cover, such as an article its author has begun to edit.
-  const shown = adapter.display === "overlay" ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
+  const overlay = adapter.display === "overlay";
+  const shown = overlay && attributes.length > 0 ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
   for (const [ref, kind] of live) {
     const replacement = ref.deref();
     if (!replacement) continue;
     const { body } = replacement;
     // One part of a text can become an editor, not only the whole of it.
-    const lost = shown && kind !== "menu" ? !shown.has(body) : isEditable(body) || [...editors].some((editor) => body.contains(editor));
+    const lost =
+      overlay && kind !== "menu"
+        ? shown !== null && !shown.has(body)
+        : isEditable(body) || editors.some((editor) => body.contains(editor));
     if (lost) replacement.revert();
   }
   queueScan();
 });
 
-/** A page may tell its tabs apart by their words, so a click finds the ones it wrote. */
+const PRESSES = ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend", "click", "keydown", "keyup"];
+
+function watchPresses(view: EventTarget): void {
+  for (const type of PRESSES) view.addEventListener(type, lendLabels, { capture: true, passive: true });
+}
+
+/** A page may tell its tabs apart by their words, so a press finds the ones it wrote. */
 function lendLabels(event: Event): void {
-  const pressed = event.composedPath();
-  for (const [ref, kind] of live) {
-    const replacement = kind === "menu" ? ref.deref() : undefined;
-    if (!replacement?.isApplied()) continue;
-    // The label, or a control right around it.
-    if (pressed.includes(replacement.body) || replacement.body.parentElement === pressed[0]) replacement.lendOriginal?.();
-  }
+  if ("key" in event && event.key !== "Enter" && event.key !== " ") return;
+  const labels = [...live].flatMap(([ref, kind]) => {
+    const label = kind === "menu" ? ref.deref() : undefined;
+    return label?.isApplied() ? [label] : [];
+  });
+  const path = event.composedPath().filter((node): node is HTMLElement => isElement(node as Node));
+  // The whole control, wherever in it the press lands. One without a role is the nearest element with a label in it.
+  const control = path.find((el) => el.matches(PRESSABLE)) ?? path.find((el) => labels.some(({ body }) => el.contains(body)));
+  for (const label of labels) if (path.includes(label.body) || control?.contains(label.body)) label.lendOriginal?.();
 }
 
 function watchForEditing(root: Node): void {
-  editingObserver.observe(root, { subtree: true, attributes: true, attributeFilter: EDITOR_ATTRIBUTES });
+  editingObserver.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: [...EDITOR_ATTRIBUTES, "class"] });
 }
 
 const innerObserver = new MutationObserver(queueScan);
@@ -260,6 +282,8 @@ function watchInnerRoots(): void {
     innerObserver.observe(root, { childList: true, subtree: true });
     watchForEditing(root);
     root.addEventListener("scroll", queueScan, { capture: true, passive: true });
+    // A press in a frame never reaches this window; one in a shadow root does.
+    if ("defaultView" in root && root.defaultView) watchPresses(root.defaultView);
   }
 }
 
@@ -305,9 +329,16 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   const content = adapter.findTargets(root);
   const menus =
     settings.kinds.menus && !only
-      ? findMenus(adapter, [document.body, ...(adapter.innerRoots?.() ?? [])], content, (el) => isOnScreen(el, margin))
+      ? findMenus(
+          adapter,
+          // A frame in a mailbox or beside a document holds the letter or the document.
+          [document.body, ...(overlay ? [] : (adapter.innerRoots?.() ?? []))],
+          content,
+          (el) => isOnScreen(el, margin),
+          growth(),
+        )
       : [];
-  const stale = [...outermost(content.filter(isNear)), ...menus.filter(isNear)].filter(({ kind, container, body }) => {
+  const stale = [...outermost(content.filter(isNear)), ...outermost(menus.filter(isNear))].filter(({ kind, container, body }) => {
     const existing = replacements.get(container);
     // Never a block the user is still typing.
     return (!existing || existing.isStale()) && !(overlay && kind !== "menu" && isBeingEdited(body));
@@ -327,6 +358,18 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
     else posts.set(post, [{ target, replacement }]);
   }
   for (const entries of posts.values()) void retranslate(entries);
+}
+
+/** How much longer each element is than the site made it, for the translated labels in it. */
+function growth(): Map<Node, number> {
+  const grown = new Map<Node, number>();
+  for (const [ref, kind] of live) {
+    const label = kind === "menu" ? ref.deref() : undefined;
+    const by = label?.growth?.() ?? 0;
+    if (!label || by === 0) continue;
+    for (let node: Node | null = label.body; node; node = node.parentNode) grown.set(node, (grown.get(node) ?? 0) + by);
+  }
+  return grown;
 }
 
 /** Drops targets inside another one: both would hold the same text and undo each other. */
@@ -403,18 +446,27 @@ function wantsKind(kind: TargetKind): boolean {
 
 /** Undoes replacements whose kind the user has just switched off. */
 function revertUnwantedKinds(): void {
-  for (const [ref, kind] of live) {
-    if (wantsKind(kind)) continue;
-    ref.deref()?.revert();
-    live.delete(ref);
-  }
+  revertAll((kind) => !wantsKind(kind));
+}
+
+function revertAll(isUnwanted: (kind: TargetKind) => boolean = () => true): void {
+  const gone = [...live].filter(([, kind]) => isUnwanted(kind));
+  const revert = (): void => {
+    for (const [ref] of gone) {
+      ref.deref()?.revert();
+      live.delete(ref);
+    }
+  };
+  // The newest message stays in sight on the way back too.
+  const message = adapter.isChat && gone.map(([ref, kind]) => (kind === "post" ? ref.deref()?.body : undefined)).find((body) => body?.isConnected);
+  if (message) keepAtEnd(message, revert);
+  else revert();
 }
 
 /** Puts the page back exactly as the site made it, and stops whatever was under way. */
 function resetPage(): void {
   forgetRequests();
-  for (const ref of live.keys()) ref.deref()?.revert();
-  live.clear();
+  revertAll();
   replacements = new WeakMap();
   document.querySelector(`[${CAPTION_ATTR}]`)?.remove();
 }
@@ -424,6 +476,7 @@ async function retranslate(entries: readonly Entry[]): Promise<void> {
   // Reverted or rebuilt since, by a setting, an edit or the site itself.
   const isCurrent = ({ target, replacement }: Entry): boolean =>
     replacements.get(target.container) === replacement && !replacement.isStale();
+  const isMenu = entries.every(({ target }) => target.kind === "menu");
   const job: Job = {
     texts: entries.flatMap(({ replacement }) => replacement.segments),
     // X annotates post bodies with `lang`, so the source language is known without
@@ -437,7 +490,8 @@ async function retranslate(entries: readonly Entry[]): Promise<void> {
     ),
     isWanted: () => entries.some(isCurrent),
     isVisible: () => entries.some(({ target }) => isOnScreen(target.body)),
-    isMenu: entries.every(({ target }) => target.kind === "menu"),
+    isMenu,
+    scope: scopeOf(isMenu),
   };
 
   // Answered at once when everything is known: a repeated display name is identical
@@ -488,7 +542,7 @@ function recordFailure(container: HTMLElement, text: string, error: unknown): vo
 
 /** Waits longer each time, then gives up, unless the engine was too busy and has answered since. */
 function mayRetry({ tries, overload, at }: Failure): boolean {
-  if (Date.now() < at + Math.min(RETRY_BASE_MS * 2 ** (tries - 1), RETRY_MAX_MS)) return false;
+  if (Date.now() < at + retryDelay(tries)) return false;
   return tries < MAX_TRIES || (overload && lastAnswerAt > at);
 }
 

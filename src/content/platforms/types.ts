@@ -58,8 +58,10 @@ export interface PlatformAdapter {
   findTargets(root: ParentNode): Target[];
   /** Its sidebar lists conversations or documents, so only real controls there are labels. */
   readonly privateSidebar?: boolean;
-  /** Parts of the site that describe the user, where not even labels are read. */
+  /** Parts of the site that describe the user or hold a document, where not even labels are read. */
   isPrivate?(el: HTMLElement): boolean;
+  /** Whether a link leads to a person, where the site's addresses do not say so by themselves. */
+  isProfileLink?(link: HTMLElement, path: string): boolean;
   /** Shadow roots and frames holding content, which the page's own observers do not cover. */
   innerRoots?(): (ShadowRoot | Document)[];
 }

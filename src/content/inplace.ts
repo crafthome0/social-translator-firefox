@@ -133,6 +133,8 @@ export interface Replacement {
   lendOriginal?(): void;
   /** The element whose text this replaces. */
   readonly body: HTMLElement;
+  /** How much longer the text is than the site made it. */
+  growth?(): number;
   /** Whether a translation is on the page, or behind its original/translation button. */
   isApplied(): boolean;
   /**
@@ -424,6 +426,12 @@ export function createReplacement(
       requestAnimationFrame(() => applied && !showingOriginal && write(applied));
     },
 
+    growth: () => {
+      const current = applied;
+      if (!current) return 0;
+      return nodes.reduce((sum, { data }, index) => (data === current[index] ? sum + data.length - originals[index]!.length : sum), 0);
+    },
+
     isApplied: () => applied !== null && body.isConnected,
 
     isStale() {
@@ -588,7 +596,7 @@ const IDENTIFIER = /^(?:[@$]\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:https?:\/\/|www\
 
 /**
  * A slug: ASCII words joined by `-`, `_` or `|`, with no spaces — the shape of a
- * Discord channel name such as `chatgpt|sheerid-robot`.
+ * Discord channel name such as `demo|example-robot`.
  *
  * These are names, not prose, and translating them produced visibly inconsistent
  * output: measured, the same `robot` stayed verbatim in a channel heading (the
@@ -598,7 +606,7 @@ const IDENTIFIER = /^(?:[@$]\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:https?:\/\/|www\
 const SLUG = /^[a-z0-9]+(?:[-_|][a-z0-9]+)+$/i;
 
 /**
- * A bare ASCII token with no spaces: `GitHub`, `FlyCat`, `OAI`, `CHATGPT`.
+ * A bare ASCII token with no spaces: `GitHub`, `YouTube`, `CHATGPT`.
  *
  * Product and brand names, not prose. Measured with the on-device engine
  * selected, these alone accounted for most of 101 fallback HTTP requests on one
@@ -621,7 +629,7 @@ const ACCOUNT_ID = /^(?:抖音号|小红书号|微信号|QQ号?|UID|ID)\s*[:：]
  * A hashtag: `#` (or its fullwidth form) followed by its label.
  *
  * Hashtags are translated, unlike `@handles` and URLs — a tag like
- * `#使徒さんと繋がりたい` is a readable phrase, and measured on `/Takoyaki770NNT`
+ * `#架空のタグの例です` is a readable phrase, and measured on one profile
  * 7 of a post's 9 lines were tags, so skipping them left the post unreadable.
  * Only the visible label is swapped; the `<a href>` keeps pointing at the
  * original tag, which is the only search page that exists. Weibo and Tieba close
@@ -631,7 +639,7 @@ const HASHTAG = /^([#＃])(\S.*?)([#＃]?)$/s;
 
 /**
  * The logged-in SPA splits a link's visible text across sibling spans — measured:
- * `http://` and `goo.gl/9XCX4` are separate text nodes inside one `<a>`. Neither
+ * `http://` and `example.com/abc` are separate text nodes inside one `<a>`. Neither
  * fragment is prose, so anything inside an anchor whose own text is not a full
  * sentence is left alone. Anchor text that IS prose (a post author's display
  * name, a link card title) still gets translated because it has no URL shape and

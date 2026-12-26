@@ -839,9 +839,10 @@ describe("Telegram's messages are translated in their own place", () => {
     });
 
     test(`/${name}: a reply for the message before does not land in the one now there`, async () => {
-      page = await openPage(url, chat(1), { replyDelay: 600, realSweep: true });
+      page = await openPage(url, chat(1), { replyDelay: 1200, realSweep: true });
       await page.run(`${body(0)}.firstChild.data = "Совсем другое"`);
-      await wait(900);
+      // The first reply is in; the one for the new text, asked for at once, is not.
+      await wait(1150);
       expect(await texts()).toEqual(["Совсем другое"]);
       await wait(3600);
       expect(await texts()).toEqual(["번역:Совсем другое"]);

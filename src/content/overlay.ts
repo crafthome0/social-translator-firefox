@@ -75,8 +75,9 @@ export function setControls(next: readonly LayerControl[]): void {
 
 /** Whether an element is on screen, or within `margin` screens of it. */
 export function isOnScreen(el: HTMLElement, margin = 0): boolean {
-  let { top, left } = el.getBoundingClientRect();
-  const { width, height } = el.getBoundingClientRect();
+  const rect = el.getBoundingClientRect();
+  const { width, height } = rect;
+  let { top, left } = rect;
   // Rects inside a frame count from the frame's own corner.
   for (let frame = frameOf(el); frame; frame = frameOf(frame)) {
     const outer = frame.getBoundingClientRect();
