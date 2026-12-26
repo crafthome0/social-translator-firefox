@@ -93,7 +93,12 @@ async function writeManifest(target: Target): Promise<void> {
         id: "social-translator@crafthome0.github.io",
         strict_min_version: "140.0",
         data_collection_permissions: {
-          required: ["personalCommunications", "websiteContent", "authenticationInfo"],
+          required: [
+            "personalCommunications",
+            "websiteContent",
+            "authenticationInfo",
+            "financialAndPaymentInfo",
+          ],
         },
       },
     };

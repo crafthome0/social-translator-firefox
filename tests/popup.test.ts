@@ -23,8 +23,16 @@ const FAKE_API = `<script>
       for (const key in values) localStorage.setItem(name + key, JSON.stringify({ [key]: values[key] }));
     },
   });
+  const storageListeners = [];
+  window.__emitStorageChange = (areaName, changes) => {
+    for (const listener of storageListeners) listener(changes, areaName);
+  };
   window.browser = {
-    storage: { sync: area("sync:"), local: area("local:"), onChanged: { addListener() {} } },
+    storage: {
+      sync: area("sync:"),
+      local: area("local:"),
+      onChanged: { addListener(listener) { storageListeners.push(listener); } },
+    },
     runtime: {
       id: "ext-id",
       getURL: (path) => "chrome-extension://ext-id/" + path,
@@ -634,6 +642,218 @@ test("offers a 메뉴·버튼 kind checkbox in the existing row style and saves 
     menus: false,
     codeBlocks: false,
   });
+  await resetAll();
+});
+
+test("a separate popup saves only the changed kind and keeps concurrent changes", async () => {
+  await resetAll();
+  await run(`localStorage.setItem("sync:settings", JSON.stringify({
+    settings: {
+      kinds: { posts: true, bios: true, names: true, channelNames: true, hashtags: true, menus: true, codeBlocks: false },
+    },
+  }))`);
+  await open();
+  await run(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings"));
+    stored.settings.kinds.names = false;
+    stored.settings.kinds.menus = false;
+    localStorage.setItem("sync:settings", JSON.stringify(stored));
+    const box = document.getElementById("kind-hashtags");
+    box.checked = false;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await run(`(async () => {
+    while (JSON.parse(localStorage.getItem("sync:settings")).settings.kinds.hashtags !== false) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    await new Promise((done) => setTimeout(done, 30));
+  })()`);
+  expect(await run<Record<string, boolean>>(`JSON.parse(localStorage.getItem("sync:settings")).settings.kinds`)).toEqual({
+    posts: true,
+    bios: true,
+    names: false,
+    channelNames: true,
+    hashtags: false,
+    menus: false,
+    codeBlocks: false,
+  });
+  await resetAll();
+});
+
+test("a separate popup reflects settings changes in translation scope and source languages", async () => {
+  await resetAll();
+  await run(`localStorage.setItem("sync:settings", JSON.stringify({
+    settings: {
+      kinds: { posts: true, bios: true, names: true, channelNames: true, hashtags: true, menus: true, codeBlocks: false },
+      showToggle: true,
+      overrideNative: true,
+      sourceLanguages: [],
+      targetOverrides: {},
+    },
+  }))`);
+  await open();
+  await run(`(() => {
+    const settings = {
+      ...JSON.parse(localStorage.getItem("sync:settings")).settings,
+      kinds: { posts: false, bios: true, names: false, channelNames: false, hashtags: false, menus: false, codeBlocks: true },
+      showToggle: false,
+      overrideNative: false,
+      sourceLanguages: ["ja"],
+      targetOverrides: { ja: "en" },
+    };
+    localStorage.setItem("sync:settings", JSON.stringify({ settings }));
+    window.__emitStorageChange("sync", { settings: { newValue: settings } });
+  })()`);
+  const read = () =>
+    run<{
+      kinds: boolean[];
+      showToggle: boolean;
+      overrideNative: boolean;
+      sourceAuto: boolean;
+      sourceHidden: boolean;
+      sourceJa: boolean;
+      sourceKo: boolean;
+      intoJa: string;
+    }>(`(() => ({
+      kinds: ["kind-posts", "kind-bios", "kind-names", "kind-channels", "kind-hashtags", "kind-menus", "kind-code"].map(
+        (id) => document.getElementById(id).checked,
+      ),
+      showToggle: document.getElementById("show-toggle").checked,
+      overrideNative: document.getElementById("override-native").checked,
+      sourceAuto: document.getElementById("source-auto").checked,
+      sourceHidden: document.getElementById("source-list").hidden,
+      sourceJa: document.querySelector('input[data-lang="ja"]').checked,
+      sourceKo: document.querySelector('input[data-lang="ko"]').checked,
+      intoJa: document.querySelector('select[data-into="ja"]').value,
+    }))()`);
+  expect(await read()).toEqual({
+    kinds: [false, true, false, false, false, false, true],
+    showToggle: false,
+    overrideNative: false,
+    sourceAuto: false,
+    sourceHidden: false,
+    sourceJa: true,
+    sourceKo: false,
+    intoJa: "en",
+  });
+
+  await run(`(() => {
+    const settings = {
+      ...JSON.parse(localStorage.getItem("sync:settings")).settings,
+      sourceLanguages: [],
+      targetOverrides: {},
+    };
+    localStorage.setItem("sync:settings", JSON.stringify({ settings }));
+    window.__emitStorageChange("sync", { settings: { newValue: settings } });
+  })()`);
+  expect(await read()).toMatchObject({
+    sourceAuto: true,
+    sourceHidden: true,
+    sourceJa: false,
+    sourceKo: false,
+    intoJa: "",
+  });
+  await resetAll();
+});
+
+test("a separate popup keeps a locally unchecked source-auto state when another setting changes", async () => {
+  await resetAll();
+  await run(`localStorage.setItem("sync:settings", JSON.stringify({ settings: { sourceLanguages: [] } }))`);
+  await open();
+  await run(`(() => {
+    const auto = document.getElementById("source-auto");
+    auto.checked = false;
+    auto.dispatchEvent(new Event("change", { bubbles: true }));
+    const settings = JSON.parse(localStorage.getItem("sync:settings")).settings;
+    settings.kinds = { ...(settings.kinds ?? {}), hashtags: false };
+    localStorage.setItem("sync:settings", JSON.stringify({ settings }));
+    window.__emitStorageChange("sync", { settings: { newValue: settings } });
+  })()`);
+  expect(
+    await run<{ sourceAuto: boolean; sourceHidden: boolean; hashtags: boolean }>(`({
+      sourceAuto: document.getElementById("source-auto").checked,
+      sourceHidden: document.getElementById("source-list").hidden,
+      hashtags: document.getElementById("kind-hashtags").checked,
+    })`),
+  ).toEqual({ sourceAuto: false, sourceHidden: false, hashtags: false });
+  await resetAll();
+});
+
+test("a separate popup saves only the changed source language and override and keeps concurrent changes", async () => {
+  await resetAll();
+  await run(`localStorage.setItem("sync:settings", JSON.stringify({
+    settings: { sourceLanguages: ["ja"], targetOverrides: { ja: "en" } },
+  }))`);
+  await open();
+
+  await run(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings"));
+    stored.settings.sourceLanguages = ["ja", "zh"];
+    stored.settings.targetOverrides = { ja: "en", zh: "ko" };
+    localStorage.setItem("sync:settings", JSON.stringify(stored));
+    const box = document.querySelector('input[data-lang="fr"]');
+    box.checked = true;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await run(`(async () => {
+    while (!(JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages ?? []).includes("fr")) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    await new Promise((done) => setTimeout(done, 30));
+  })()`);
+  expect(
+    await run<{ sourceLanguages: string[]; targetOverrides: Record<string, string> }>(`({
+      sourceLanguages: JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages,
+      targetOverrides: JSON.parse(localStorage.getItem("sync:settings")).settings.targetOverrides,
+    })`),
+  ).toEqual({
+    sourceLanguages: ["ja", "zh", "fr"],
+    targetOverrides: { ja: "en", zh: "ko" },
+  });
+
+  await run(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings"));
+    stored.settings.sourceLanguages = ["ja", "zh", "fr", "de"];
+    stored.settings.targetOverrides = { ja: "en", zh: "ko", de: "ja" };
+    localStorage.setItem("sync:settings", JSON.stringify(stored));
+    const into = document.querySelector('select[data-into="fr"]');
+    into.value = "en";
+    into.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await run(`(async () => {
+    while (JSON.parse(localStorage.getItem("sync:settings")).settings.targetOverrides?.fr !== "en") {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    await new Promise((done) => setTimeout(done, 30));
+  })()`);
+  expect(
+    await run<{ sourceLanguages: string[]; targetOverrides: Record<string, string> }>(`({
+      sourceLanguages: JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages,
+      targetOverrides: JSON.parse(localStorage.getItem("sync:settings")).settings.targetOverrides,
+    })`),
+  ).toEqual({
+    sourceLanguages: ["ja", "zh", "fr", "de"],
+    targetOverrides: { ja: "en", zh: "ko", de: "ja", fr: "en" },
+  });
+
+  await run(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings"));
+    stored.settings.sourceLanguages = ["ja", "zh", "fr", "de"];
+    stored.settings.targetOverrides = { ja: "en", zh: "ko", de: "ja", fr: "en", es: "pt" };
+    localStorage.setItem("sync:settings", JSON.stringify(stored));
+    const auto = document.getElementById("source-auto");
+    auto.checked = true;
+    auto.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await run(`(async () => {
+    while ((JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages ?? []).length !== 0) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    await new Promise((done) => setTimeout(done, 30));
+  })()`);
+  expect(
+    await run<Record<string, string>>(`JSON.parse(localStorage.getItem("sync:settings")).settings.targetOverrides`),
+  ).toEqual({ ja: "en", zh: "ko", de: "ja", fr: "en", es: "pt" });
   await resetAll();
 });
 

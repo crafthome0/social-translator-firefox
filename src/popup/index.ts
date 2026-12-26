@@ -10,7 +10,7 @@ import {
   type TranslationErrorInfo,
 } from "../lib/messages";
 import { loadSecrets, saveSecrets } from "../lib/secrets";
-import { isTranslateMode, loadSettings, saveSettings, type Settings } from "../lib/settings";
+import { isTranslateMode, loadSettings, onSettingsChanged, saveSettings, type Settings } from "../lib/settings";
 import { SITES, type SiteId } from "../lib/sites";
 import { CODEX_ORIGINS, type CodexStatus } from "../lib/translate/codex-auth";
 import { originOf, originPattern } from "../lib/translate/endpoint";
@@ -183,6 +183,7 @@ for (const [code, label] of LANGUAGES) {
 }
 
 const settings = await loadSettings();
+let appliedSourceKey = JSON.stringify([settings.sourceLanguages, settings.targetOverrides]);
 const secrets = await loadSecrets();
 const savedOpenAiOrigin = originOf(settings.openaiBaseUrl);
 enabled.checked = settings.enabled;
@@ -226,6 +227,13 @@ buildSiteRows();
 await restoreSections();
 syncSourceUi();
 syncProviderUi();
+onSettingsChanged((next) => {
+  applyKindSettings(next);
+  const sourceKey = JSON.stringify([next.sourceLanguages, next.targetOverrides]);
+  if (sourceKey === appliedSourceKey) return;
+  appliedSourceKey = sourceKey;
+  applySourceSettings(next);
+});
 void refreshTranslationError();
 
 /**
@@ -260,8 +268,24 @@ function buildSourceRows(): void {
     }
     into.value = settings.targetOverrides[code] ?? "";
 
-    box.addEventListener("change", persistSources);
-    into.addEventListener("change", persistSources);
+    box.addEventListener("change", () => {
+      void saveSettings((current) => {
+        const languages = new Set(current.sourceLanguages);
+        if (box.checked) languages.add(code);
+        else languages.delete(code);
+        return {
+          sourceLanguages: LANGUAGES.map(([language]) => language).filter((language) => languages.has(language)),
+        };
+      });
+    });
+    into.addEventListener("change", () => {
+      void saveSettings((current) => {
+        const targetOverrides = { ...current.targetOverrides };
+        if (into.value) targetOverrides[code] = into.value;
+        else delete targetOverrides[code];
+        return { targetOverrides };
+      });
+    });
     row.append(box, name, into);
     sourceList.append(row);
   }
@@ -331,20 +355,37 @@ async function restoreSections(): Promise<void> {
   }
 }
 
-function persistSources(): void {
+function sourceLanguagesFromUi(): string[] {
   const languages: string[] = [];
   for (const box of sourceList.querySelectorAll<HTMLInputElement>("input[data-lang]")) {
     if (box.checked && box.dataset.lang) languages.push(box.dataset.lang);
   }
-  const overrides: Record<string, string> = {};
+  return languages;
+}
+
+function applyKindSettings(next: Settings): void {
+  kindPosts.checked = next.kinds.posts;
+  kindBios.checked = next.kinds.bios;
+  kindNames.checked = next.kinds.names;
+  kindChannels.checked = next.kinds.channelNames;
+  kindHashtags.checked = next.kinds.hashtags;
+  kindMenus.checked = next.kinds.menus;
+  kindCode.checked = next.kinds.codeBlocks;
+  showToggle.checked = next.showToggle;
+  overrideNative.checked = next.overrideNative;
+}
+
+function applySourceSettings(next: Settings): void {
+  sourceAuto.checked = next.sourceLanguages.length === 0;
+  for (const box of sourceList.querySelectorAll<HTMLInputElement>("input[data-lang]")) {
+    const code = box.dataset.lang;
+    box.checked = code !== undefined && next.sourceLanguages.includes(code);
+  }
   for (const into of sourceList.querySelectorAll<HTMLSelectElement>("select[data-into]")) {
     const code = into.dataset.into;
-    if (code && into.value) overrides[code] = into.value;
+    into.value = code ? (next.targetOverrides[code] ?? "") : "";
   }
-  void persist({
-    sourceLanguages: sourceAuto.checked ? [] : languages,
-    targetOverrides: overrides,
-  });
+  syncSourceUi();
 }
 
 function syncSourceUi(): void {
@@ -353,7 +394,12 @@ function syncSourceUi(): void {
 
 sourceAuto.addEventListener("change", () => {
   syncSourceUi();
-  persistSources();
+  if (sourceAuto.checked) {
+    void saveSettings({ sourceLanguages: [] });
+    return;
+  }
+  const languages = sourceLanguagesFromUi();
+  if (languages.length > 0) void saveSettings({ sourceLanguages: languages });
 });
 
 async function persist(patch: Partial<Settings>): Promise<void> {
@@ -603,21 +649,25 @@ setInterval(() => {
   void refreshTranslationError();
 }, 1500);
 
-const persistKinds = (): void => {
-  void persist({
-    kinds: {
-      posts: kindPosts.checked,
-      bios: kindBios.checked,
-      names: kindNames.checked,
-      channelNames: kindChannels.checked,
-      hashtags: kindHashtags.checked,
-      menus: kindMenus.checked,
-      codeBlocks: kindCode.checked,
-    },
+const kindEntries: readonly (readonly [HTMLInputElement, keyof Settings["kinds"]])[] = [
+  [kindPosts, "posts"],
+  [kindBios, "bios"],
+  [kindNames, "names"],
+  [kindChannels, "channelNames"],
+  [kindHashtags, "hashtags"],
+  [kindMenus, "menus"],
+  [kindCode, "codeBlocks"],
+];
+for (const [box, key] of kindEntries) {
+  box.addEventListener("change", () => {
+    void saveSettings((current) => {
+      const kinds = { ...current.kinds };
+      kinds[key] = box.checked;
+      return { kinds };
+    });
   });
-};
-const kindBoxes = [kindPosts, kindBios, kindNames, kindChannels, kindHashtags, kindMenus, kindCode];
-for (const box of kindBoxes) box.addEventListener("change", persistKinds);
+}
+const kindBoxes = kindEntries.map(([box]) => box);
 for (const [button, on] of [[kindsOn, true], [kindsOff, false]] as const) {
   button.addEventListener("click", () => {
     for (const box of [...kindBoxes, showToggle, overrideNative]) box.checked = on;

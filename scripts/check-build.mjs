@@ -91,10 +91,34 @@ for (const [name, manifest] of [["firefox", firefox], ["chrome", chrome]]) {
   );
   assert.ok(manifest.optional_host_permissions.includes("https://*/*"), `${name}: optional https`);
   assert.ok(manifest.optional_host_permissions.includes("http://*/*"), `${name}: optional http`);
-  assert.equal(manifest.content_scripts.length, 1);
-  assert.deepEqual(manifest.content_scripts[0].matches, REQUIRED_MATCHES, `${name}: matches`);
-  assert.deepEqual(manifest.content_scripts[0].js, ["content.js"]);
-  assert.equal(manifest.content_scripts[0].world, undefined);
+  assert.equal(manifest.content_scripts.length, 2);
+  const [mainScript, alipayCashierScript] = manifest.content_scripts;
+  assert.deepEqual(mainScript.matches, REQUIRED_MATCHES, `${name}: matches`);
+  assert.deepEqual(mainScript.js, ["content.js"]);
+  assert.equal(mainScript.world, undefined);
+  assert.equal(mainScript.include_globs, undefined);
+  assert.equal(mainScript.exclude_globs, undefined);
+  assert.deepEqual(alipayCashierScript.matches, ["https://*.alipay.com/*"], `${name}: Alipay wildcard scope`);
+  assert.deepEqual(
+    alipayCashierScript.include_globs,
+    ["https://cashier*.alipay.com/*"],
+    `${name}: Alipay cashier include_globs`,
+  );
+  assert.deepEqual(
+    alipayCashierScript.exclude_globs,
+    ["https://cashier.alipay.com/*"],
+    `${name}: exact cashier host is injected once by the main entry`,
+  );
+  assert.deepEqual(alipayCashierScript.js, ["content.js"]);
+  assert.equal(alipayCashierScript.run_at, "document_idle");
+  assert.equal(alipayCashierScript.world, undefined);
+  assert.deepEqual(
+    manifest.content_scripts.flatMap((entry) =>
+      entry.matches.filter((pattern) => pattern.includes("*.alipay.com")),
+    ),
+    ["https://*.alipay.com/*"],
+    `${name}: only the narrowed cashier entry may use the Alipay wildcard`,
+  );
 }
 
 // Firefox manifest: background page + gecko settings, no Chrome-only keys.
@@ -103,7 +127,7 @@ assert.equal(firefox.minimum_chrome_version, undefined);
 assert.equal(firefox.browser_specific_settings.gecko.strict_min_version, "140.0");
 assert.ok(firefox.browser_specific_settings.gecko.id);
 const requiredData = firefox.browser_specific_settings.gecko.data_collection_permissions.required;
-for (const category of ["personalCommunications", "websiteContent", "authenticationInfo"]) {
+for (const category of ["personalCommunications", "websiteContent", "authenticationInfo", "financialAndPaymentInfo"]) {
   assert.ok(requiredData.includes(category), `firefox: data collection ${category}`);
 }
 // Firefox's default MV3 CSP upgrades http:// to https://; overriding it without

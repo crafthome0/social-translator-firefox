@@ -97,6 +97,21 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.alipay.com/*"
+      ],
+      "include_globs": [
+        "https://cashier*.alipay.com/*"
+      ],
+      "exclude_globs": [
+        "https://cashier.alipay.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
     }
   ]
 }

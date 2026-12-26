@@ -70,8 +70,8 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 
 - Text from sites you enable and choose to translate is sent to the selected engine: Google, the OpenAI-compatible base URL you entered, or `chatgpt.com` for Codex.
 - Settings are stored in `browser.storage.sync`. API keys and Codex OAuth tokens are stored only in an IndexedDB vault inside the extension origin (unreadable by content scripts; older `storage.local` copies are migrated on first read) and are never placed in sync settings, page content, or logs. The OpenAI-compatible key is sent only to the origin it was saved for.
-- The manifest requests `storage` and host permissions only for the two Google endpoints. Optional host permissions (`https://*/*`, `http://*/*`) are requested at runtime only for the exact origin you enter or for `auth.openai.com` and `chatgpt.com` when starting Codex login. Content scripts match only the supported sites; there is no `<all_urls>` and no `tabs` permission.
-- Firefox `data_collection_permissions`: `personalCommunications` (messages and mail), `websiteContent` (posts and documents), and `authenticationInfo` (API keys and OAuth tokens sent to the selected engine).
+- The manifest requests `storage` and host permissions only for the two Google endpoints. Optional host permissions (`https://*/*`, `http://*/*`) are requested at runtime only for the exact origin you enter or for `auth.openai.com` and `chatgpt.com` when starting Codex login. Content scripts match only the supported sites; there is no `<all_urls>` and no `tabs` permission. The one Alipay wildcard entry (`https://*.alipay.com/*`, which also broadens the install-time host warning to `alipay.com`) is narrowed by `include_globs` to `https://cashier*.alipay.com/*` for numbered cashier hosts; `cashier.alipay.com` is excluded from that entry so it is injected once.
+- Firefox `data_collection_permissions`: `personalCommunications` (messages and mail), `websiteContent` (posts and documents), `authenticationInfo` (API keys and OAuth tokens sent to the selected engine), and `financialAndPaymentInfo` (payment screen text).
 
 ### Supported URLs
 
@@ -93,7 +93,7 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 | Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
 | Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
-| Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*` |
+| Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*`, `https://cashier*.alipay.com/*` (numbered cashier hosts) |
 | JD | `https://*.jd.com/*` |
 | Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*`, `https://account.nicovideo.jp/*` |
 | Yahoo Japan (News, Search, front page) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*`, `https://login.yahoo.co.jp/*`, `https://accounts.yahoo.co.jp/*` |
@@ -101,6 +101,8 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 | VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://id.vk.com/*`, `https://id.vk.ru/*` |
 | Dzen | `https://dzen.ru/*`, `https://www.dzen.ru/*`, `https://passport.yandex.ru/*` |
 | vc.ru | `https://vc.ru/*` |
+
+Numbered `cashier*.alipay.com` hosts are injected through a separate manifest entry with `matches: ["https://*.alipay.com/*"]` and `include_globs: ["https://cashier*.alipay.com/*"]`; `cashier.alipay.com` is excluded from that entry because the exact URL is already in the main entry.
 
 ## 한국어
 
@@ -170,8 +172,8 @@ bun run check-build
 
 - 사용자가 켜고 번역하기로 한 사이트의 글은 선택한 엔진(Google, 입력한 OpenAI 호환 주소, Codex의 경우 `chatgpt.com`)으로 전송됩니다.
 - 설정은 `browser.storage.sync`에 저장합니다. API 키와 Codex OAuth 토큰은 확장 origin의 IndexedDB 보관소(콘텐츠 스크립트에서 읽을 수 없음, 이전 `storage.local` 값은 첫 읽기 시 이전)에만 저장하며 동기화 설정, 페이지 내용, 로그에 넣지 않습니다. OpenAI 호환 API 키는 저장한 origin으로만 전송합니다.
-- 매니페스트 권한은 `storage`와 Google 엔드포인트 두 곳의 호스트 권한뿐입니다. 선택적 호스트 권한(`https://*/*`, `http://*/*`)은 사용자가 입력한 정확한 origin 또는 Codex 로그인 시작 시 `auth.openai.com`과 `chatgpt.com`에만 실행 중 요청합니다. 콘텐츠 스크립트는 지원 사이트만 일치하며 `<all_urls>`와 `tabs` 권한은 없습니다.
-- Firefox `data_collection_permissions`: `personalCommunications`(메시지·메일), `websiteContent`(게시물·문서), `authenticationInfo`(선택한 엔진으로 보내는 API 키·OAuth 토큰).
+- 매니페스트 권한은 `storage`와 Google 엔드포인트 두 곳의 호스트 권한뿐입니다. 선택적 호스트 권한(`https://*/*`, `http://*/*`)은 사용자가 입력한 정확한 origin 또는 Codex 로그인 시작 시 `auth.openai.com`과 `chatgpt.com`에만 실행 중 요청합니다. 콘텐츠 스크립트는 지원 사이트만 일치하며 `<all_urls>`와 `tabs` 권한은 없습니다. 번호 붙은 Alipay 결제 호스트를 위한 와일드카드 항목 하나(`https://*.alipay.com/*`, 설치 시 `alipay.com` 호스트 권한 안내가 넓어짐)는 `include_globs`로 `https://cashier*.alipay.com/*`까지 좁혔고, `cashier.alipay.com`은 중복 주입을 막기 위해 이 항목에서 제외합니다.
+- Firefox `data_collection_permissions`: `personalCommunications`(메시지·메일), `websiteContent`(게시물·문서), `authenticationInfo`(선택한 엔진으로 보내는 API 키·OAuth 토큰), `financialAndPaymentInfo`(결제 화면 글).
 
 ### 지원 주소
 
@@ -193,7 +195,7 @@ bun run check-build
 | Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
 | Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
-| Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*` |
+| Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*`, `https://cashier*.alipay.com/*` (번호 붙은 결제 호스트) |
 | JD | `https://*.jd.com/*` |
 | Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*`, `https://account.nicovideo.jp/*` |
 | Yahoo Japan(News, Search, 첫 화면) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*`, `https://login.yahoo.co.jp/*`, `https://accounts.yahoo.co.jp/*` |
@@ -201,3 +203,5 @@ bun run check-build
 | VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://id.vk.com/*`, `https://id.vk.ru/*` |
 | Dzen | `https://dzen.ru/*`, `https://www.dzen.ru/*`, `https://passport.yandex.ru/*` |
 | vc.ru | `https://vc.ru/*` |
+
+번호 붙은 `cashier*.alipay.com` 호스트는 별도 매니페스트 항목의 `matches: ["https://*.alipay.com/*"]`와 `include_globs: ["https://cashier*.alipay.com/*"]`로 주입합니다. `cashier.alipay.com`은 이미 기본 항목에 있어 중복 주입을 막기 위해 이 항목에서 제외합니다.

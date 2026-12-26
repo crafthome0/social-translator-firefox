@@ -204,6 +204,87 @@ describe("sites", () => {
     ]);
   });
 
+  test("injects the content script on numbered Alipay cashier hosts within cashier scope", () => {
+    const manifest = JSON.parse(
+      readFileSync(fileURLToPath(new URL("../public/manifest.json", import.meta.url)), "utf8"),
+    ) as {
+      content_scripts: {
+        matches: string[];
+        include_globs?: string[];
+        exclude_globs?: string[];
+        js: string[];
+        run_at?: string;
+      }[];
+    };
+    const source = readFileSync(
+      fileURLToPath(new URL("../src/content/platforms/sites.ts", import.meta.url)),
+      "utf8",
+    );
+    const numbered = /numberedHosts:\s*\/(.+?)\/([a-z]*)/.exec(source);
+    expect(numbered).not.toBeNull();
+    const numberedHosts = new RegExp(numbered![1]!, numbered![2]!);
+
+    expect(manifest.content_scripts).toHaveLength(2);
+    expect(manifest.content_scripts[0]!.matches).toEqual([...SITE_MATCHES]);
+    const alipayCashier = manifest.content_scripts[1]!;
+    expect(alipayCashier.matches).toEqual(["https://*.alipay.com/*"]);
+    expect(alipayCashier.include_globs).toEqual(["https://cashier*.alipay.com/*"]);
+    expect(alipayCashier.exclude_globs).toEqual(["https://cashier.alipay.com/*"]);
+    expect(alipayCashier.js).toEqual(["content.js"]);
+    expect(alipayCashier.run_at).toBe("document_idle");
+    expect(
+      manifest.content_scripts.flatMap((entry) =>
+        entry.matches.filter((pattern) => pattern.includes("*.alipay.com")),
+      ),
+    ).toEqual(["https://*.alipay.com/*"]);
+
+    const escape = (value: string) => value.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+    const globMatches = (pattern: string, value: string) =>
+      new RegExp(`^${pattern.split("*").map(escape).join(".*")}$`).test(value);
+    const matchPattern = (pattern: string, value: string) => {
+      const [scheme = "", rest = ""] = pattern.split("://");
+      const slash = rest.indexOf("/");
+      const host = rest.slice(0, slash);
+      const path = rest.slice(slash);
+      const hostPart =
+        host === "*"
+          ? "[^/]+"
+          : host.startsWith("*.")
+            ? `(?:[^/]+\\.)?${escape(host.slice(2))}`
+            : escape(host);
+      const pathPart = path.split("*").map(escape).join(".*");
+      return new RegExp(`^${escape(scheme)}://${hostPart}${pathPart}$`).test(value);
+    };
+    const injectedEntries = (url: string) =>
+      manifest.content_scripts.filter(
+        (entry) =>
+          entry.matches.some((pattern) => matchPattern(pattern, url)) &&
+          (!entry.include_globs || entry.include_globs.some((pattern) => globMatches(pattern, url))) &&
+          !(entry.exclude_globs ?? []).some((pattern) => globMatches(pattern, url)),
+      );
+
+    for (const host of [
+      "cashierea179.alipay.com",
+      "cashiersu18.alipay.com",
+      "cashiersa127.alipay.com",
+      "cashierzz9.alipay.com",
+    ]) {
+      expect(numberedHosts.test(host)).toBe(true);
+      const url = `https://${host}/pay`;
+      expect(injectedEntries(url)).toHaveLength(1);
+      expect(SITE_ADAPTERS.some((adapter) => adapter.matches(new URL(url)))).toBe(true);
+    }
+    for (const host of ["cashier.alipay.com", "excashier.alipay.com"]) {
+      expect(numberedHosts.test(host)).toBe(false);
+      expect(injectedEntries(`https://${host}/pay`)).toHaveLength(1);
+    }
+    for (const host of ["www.alipay.com", "auth.alipay.com", "my.alipay.com"]) {
+      expect(numberedHosts.test(host)).toBe(false);
+      expect(injectedEntries(`https://${host}/`)).toHaveLength(0);
+    }
+    expect(SITE_MATCHES).not.toContain("https://*.alipay.com/*");
+  });
+
   test("adds exact login and account hosts under their own site switches", () => {
     const expected = [
       ["bilibili", [
