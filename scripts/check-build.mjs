@@ -8,6 +8,13 @@ const chrome = JSON.parse(await readFile("dist/chrome/manifest.json", "utf8"));
 const REQUIRED_MATCHES = [
   "https://discord.com/*",
   "https://x.com/*",
+  "https://www.notion.so/*",
+  "https://notion.so/*",
+  "https://app.notion.com/*",
+  "https://*.notion.site/*",
+  "https://github.com/*",
+  "https://web.telegram.org/*",
+  "https://telegra.ph/*",
   "https://www.douyin.com/*",
   "https://www.xiaohongshu.com/*",
   "https://www.rednote.com/*",
@@ -24,26 +31,18 @@ const REQUIRED_MATCHES = [
   "https://www.weibo.cn/*",
   "https://m.weibo.cn/*",
   "https://tieba.baidu.com/*",
-  "https://telegra.ph/*",
-  "https://web.telegram.org/*",
   "https://wx.qq.com/*",
   "https://wx2.qq.com/*",
   "https://wx8.qq.com/*",
   "https://web.wechat.com/*",
   "https://web.weixin.qq.com/*",
   "https://mp.weixin.qq.com/*",
-  "https://e.mail.ru/*",
-  "https://mail.ru/*",
-  "https://news.mail.ru/*",
-  "https://vk.com/*",
-  "https://m.vk.com/*",
-  "https://vk.ru/*",
-  "https://m.vk.ru/*",
   "https://docs.qq.com/*",
-  "https://www.notion.so/*",
-  "https://notion.so/*",
-  "https://app.notion.com/*",
-  "https://*.notion.site/*",
+  "https://www.zhihu.com/*",
+  "https://zhihu.com/*",
+  "https://zhuanlan.zhihu.com/*",
+  "https://*.taobao.com/*",
+  "https://*.jd.com/*",
   "https://www.nicovideo.jp/*",
   "https://nicovideo.jp/*",
   "https://live.nicovideo.jp/*",
@@ -51,9 +50,16 @@ const REQUIRED_MATCHES = [
   "https://yahoo.co.jp/*",
   "https://news.yahoo.co.jp/*",
   "https://search.yahoo.co.jp/*",
-  "https://www.zhihu.com/*",
-  "https://zhihu.com/*",
-  "https://zhuanlan.zhihu.com/*",
+  "https://e.mail.ru/*",
+  "https://mail.ru/*",
+  "https://news.mail.ru/*",
+  "https://vk.com/*",
+  "https://m.vk.com/*",
+  "https://vk.ru/*",
+  "https://m.vk.ru/*",
+  "https://dzen.ru/*",
+  "https://www.dzen.ru/*",
+  "https://vc.ru/*",
 ];
 
 for (const [name, manifest] of [["firefox", firefox], ["chrome", chrome]]) {
@@ -105,7 +111,7 @@ for (const dir of ["dist/firefox", "dist/chrome"]) {
 // Site logos ship inside the package and are never loaded from the network.
 for (const dir of ["dist/firefox", "dist/chrome"]) {
   const logos = new Set((await readFile(`${dir}/popup.js`, "utf8")).match(/logos\/[a-z]+\.(?:svg|png|ico)/g));
-  assert.equal(logos.size, 19, `${dir}: one logo per site`);
+  assert.equal(logos.size, 24, `${dir}: one logo per site`);
   for (const logo of logos) assert.ok((await readFile(`${dir}/${logo}`)).length > 0, `${dir}: ${logo}`);
   assert.doesNotMatch(await readFile(`${dir}/popup.html`, "utf8"), /(?:src|href)="(?:https?:)?\/\//, `${dir}: remote asset`);
 }

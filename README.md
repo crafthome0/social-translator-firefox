@@ -4,11 +4,11 @@
 
 ## English
 
-A browser extension that translates posts, messages, documents, and interface text such as menus, tabs, and buttons inline on 19 sites. It supports four engines: Google web translation (default, no API key), Google Cloud Translation (your API key), any OpenAI-compatible API (base URL, key, model), and ChatGPT Codex via OAuth2 device login.
+A browser extension that translates posts, messages, documents, and interface text such as menus, tabs, and buttons inline on 24 sites. It supports four engines: Google web translation (default, no API key), Google Cloud Translation (your API key), any OpenAI-compatible API (base URL, key, model), and ChatGPT Codex via OAuth2 device login.
 
 ### Supported sites
 
-All 19 sites in the table below are on by default. Turn any site off in the popup; disabled sites and text kinds are left alone. The **메뉴·버튼** kind translates menus, tabs, and buttons and is on by default.
+All 24 sites in the table below are on by default. Turn any site off in the popup; disabled sites and text kinds are left alone. The **메뉴·버튼** kind translates menus, tabs, and buttons and is on by default.
 
 ### Translation mode
 
@@ -61,7 +61,7 @@ After changing code, rebuild and press the reload button for the extension in `c
 
 - **Google web translation**: default, needs no key, uses an undocumented endpoint, and may be rate-limited or change without notice.
 - **Google Cloud Translation**: enter a Cloud Translation v2 API key.
-- **OpenAI-compatible API**: enter a base URL (for example `https://api.openai.com/v1` or `http://localhost:11434/v1`), an optional API key, and a model. Press **주소 접근 허용** to grant optional host permission for that exact origin. When the server answers `GET {baseURL}/models`, the model field offers those names to pick from; otherwise type the model name directly. The **추론 강도** select under the model sends `reasoning_effort`; its first option, **기본값**, omits the field. Options are limited to values confirmed in OpenAI's API docs and `openai/codex` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), and follow the model list's supported-effort metadata when present. The key is bound to the exact origin (scheme, host, and port) it was entered for; if you change the base URL, the stored key is cleared and must be entered again. `http://` addresses send the API key unencrypted. In Firefox the extension overrides the default MV3 CSP so plain-`http://` addresses are not upgraded to `https://`.
+- **OpenAI-compatible API**: enter a base URL (for example `https://api.openai.com/v1` or `http://localhost:11434/v1`), an optional API key, and a model. Press **모델 불러오기** beside the model field to grant optional host permission for that exact origin when needed and load `GET {baseURL}/models`; pick a model from the list or type the model name directly. The button still grants permission when the server has no model list. The **추론 강도** select under the model sends `reasoning_effort`; its first option, **기본값**, omits the field. Options are limited to values confirmed in OpenAI's API docs and `openai/codex` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), and follow the model list's supported-effort metadata when present. The key is bound to the exact origin (scheme, host, and port) it was entered for; if you change the base URL, the stored key is cleared and must be entered again. `http://` addresses send the API key unencrypted. In Firefox the extension overrides the default MV3 CSP so plain-`http://` addresses are not upgraded to `https://`.
 - **ChatGPT Codex (OAuth2)**: press **로그인**, grant access to `auth.openai.com` and `chatgpt.com`, open the verification page, and enter the shown code. This uses the device authorization flow from [openai/codex](https://github.com/openai/codex) because a browser extension cannot open the CLI's localhost callback server. Tokens are stored only in the extension's IndexedDB vault (unreadable by content scripts), refreshed one request at a time, and deleted and revoked on logout. The default model is `gpt-6.3-astra` (the first model in `openai/codex`'s `models.json` at the time of writing) and can be edited in the popup. Its **추론 강도** select sends `reasoning.effort` (or omits it for **기본값**) using the same verified options.
 
 Only the engine you choose receives text. If it fails or hits a rate limit, the original text stays visible and the text is not sent to another engine. If the server or model rejects the chosen effort, the popup shows the error. The cache is keyed by engine, model, and effort (and base URL for the OpenAI-compatible engine).
@@ -79,6 +79,10 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 | --- | --- |
 | Discord | `https://discord.com/*` |
 | X | `https://x.com/*` |
+| Notion | `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*` |
+| GitHub | `https://github.com/*` |
+| Telegram Web | `https://web.telegram.org/*` |
+| Telegraph | `https://telegra.ph/*` |
 | Douyin | `https://www.douyin.com/*` |
 | Xiaohongshu | `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*` |
 | bilibili | `https://www.bilibili.com/*`, `https://t.bilibili.com/*` |
@@ -86,24 +90,25 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 | Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*` |
 | Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*` |
 | Baidu Tieba | `https://tieba.baidu.com/*` |
-| Telegraph | `https://telegra.ph/*` |
-| Telegram Web | `https://web.telegram.org/*` |
 | Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
-| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
-| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
-| Notion | `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*` |
+| Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
+| Taobao | `https://*.taobao.com/*` |
+| JD | `https://*.jd.com/*` |
 | Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*` |
 | Yahoo Japan (News, Search, front page) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*` |
-| Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
+| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
+| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
+| Dzen | `https://dzen.ru/*`, `https://www.dzen.ru/*` |
+| vc.ru | `https://vc.ru/*` |
 
 ## 한국어
 
-19개 사이트의 글과 메시지, 문서, 메뉴·탭·버튼 같은 화면 글자를 원문 자리에서 번역하는 브라우저 확장 기능입니다. 번역 엔진은 Google 웹 번역(기본, 키 불필요), Google Cloud Translation(본인 API 키), OpenAI 호환 API(기본 URL, 키, 모델), ChatGPT Codex(OAuth2 기기 로그인)를 지원합니다.
+24개 사이트의 글과 메시지, 문서, 메뉴·탭·버튼 같은 화면 글자를 원문 자리에서 번역하는 브라우저 확장 기능입니다. 번역 엔진은 Google 웹 번역(기본, 키 불필요), Google Cloud Translation(본인 API 키), OpenAI 호환 API(기본 URL, 키, 모델), ChatGPT Codex(OAuth2 기기 로그인)를 지원합니다.
 
 ### 지원 사이트
 
-아래 표의 19개 사이트 모두 기본 켜짐입니다. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다. **메뉴·버튼** 종류는 메뉴·탭·버튼 글자를 번역하며 기본 켜짐입니다.
+아래 표의 24개 사이트 모두 기본 켜짐입니다. 팝업에서 사이트별로 끌 수 있으며, 끈 사이트와 글 종류는 번역하지 않습니다. **메뉴·버튼** 종류는 메뉴·탭·버튼 글자를 번역하며 기본 켜짐입니다.
 
 ### 번역 방식
 
@@ -156,7 +161,7 @@ bun run check-build
 
 - **Google 웹 번역**: 기본 엔진이며 키가 필요 없습니다. 비공식 엔드포인트를 사용하므로 속도 제한이나 서비스 변경의 영향을 받을 수 있습니다.
 - **Google Cloud Translation**: Cloud Translation v2 API 키를 입력합니다.
-- **OpenAI 호환 API**: 기본 URL(예: `https://api.openai.com/v1`, `http://localhost:11434/v1`), API 키(선택), 모델을 입력합니다. **주소 접근 허용**을 눌러 입력한 주소의 정확한 origin에만 선택적 호스트 권한을 허용합니다. 서버가 `GET {baseURL}/models`에 응답하면 모델 칸에서 그 목록을 골라 쓸 수 있고, 목록을 불러오지 못하면 지금처럼 직접 입력합니다. 모델 아래 **추론 강도** 선택은 `reasoning_effort`를 보내며, 첫 값인 **기본값**은 이 필드를 보내지 않습니다. 선택지는 OpenAI 공식 문서와 `openai/codex`에서 확인한 값(`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`)만 쓰고, 모델 목록에 지원 강도 정보가 있으면 그에 맞춥니다. API 키는 입력한 정확한 origin(스킴·호스트·포트)에 묶이며, 기본 URL을 바꾸면 저장된 키를 지우고 다시 입력해야 합니다. `http://` 주소는 API 키가 암호화되지 않은 채 전송됩니다. Firefox에서는 기본 MV3 CSP를 재정의해 `http://` 주소가 `https://`로 강제 승격되지 않게 합니다.
+- **OpenAI 호환 API**: 기본 URL(예: `https://api.openai.com/v1`, `http://localhost:11434/v1`), API 키(선택), 모델을 입력합니다. **모델 불러오기**를 눌러 입력한 주소의 정확한 origin에만 선택적 호스트 권한을 허용하고 `GET {baseURL}/models` 목록을 불러와 모델을 고를 수 있으며, 목록을 불러오지 못하면 지금처럼 직접 입력합니다. 모델 목록이 없는 서버에서도 이 버튼으로 번역 권한을 받을 수 있습니다. 모델 아래 **추론 강도** 선택은 `reasoning_effort`를 보내며, 첫 값인 **기본값**은 이 필드를 보내지 않습니다. 선택지는 OpenAI 공식 문서와 `openai/codex`에서 확인한 값(`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`)만 쓰고, 모델 목록에 지원 강도 정보가 있으면 그에 맞춥니다. API 키는 입력한 정확한 origin(스킴·호스트·포트)에 묶이며, 기본 URL을 바꾸면 저장된 키를 지우고 다시 입력해야 합니다. `http://` 주소는 API 키가 암호화되지 않은 채 전송됩니다. Firefox에서는 기본 MV3 CSP를 재정의해 `http://` 주소가 `https://`로 강제 승격되지 않게 합니다.
 - **ChatGPT Codex (OAuth2)**: **로그인**을 누르고 `auth.openai.com`과 `chatgpt.com` 접근을 허용한 뒤 인증 페이지에서 표시된 코드를 입력합니다. 브라우저 확장 기능은 CLI의 localhost 콜백 서버를 열 수 없어 [openai/codex](https://github.com/openai/codex)의 기기 인증 흐름을 사용합니다. 토큰은 확장 origin의 IndexedDB 보관소(콘텐츠 스크립트에서 읽을 수 없음)에만 저장하고 갱신은 한 번에 하나만 실행하며 로그아웃 시 삭제하고 서버에서도 폐기합니다. 기본 모델은 `gpt-6.3-astra`(작성 시점 `openai/codex` `models.json`의 첫 모델)이며 팝업에서 바꿀 수 있습니다. 같은 **추론 강도** 선택은 `reasoning.effort`를 보내며 **기본값**이면 보내지 않습니다.
 
 사용자가 고른 엔진으로만 글을 보냅니다. 실패하거나 한도에 걸리면 원문을 그대로 두고 다른 엔진으로 보내지 않습니다. 서버나 모델이 고른 추론 강도를 거부하면 팝업에 오류를 표시합니다. 캐시는 엔진, 모델, 추론 강도(OpenAI 호환 엔진은 기본 URL 포함)별로 나뉩니다.
@@ -174,6 +179,10 @@ bun run check-build
 | --- | --- |
 | Discord | `https://discord.com/*` |
 | X | `https://x.com/*` |
+| Notion | `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*` |
+| GitHub | `https://github.com/*` |
+| Telegram Web | `https://web.telegram.org/*` |
+| Telegraph | `https://telegra.ph/*` |
 | Douyin | `https://www.douyin.com/*` |
 | Xiaohongshu | `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*` |
 | bilibili | `https://www.bilibili.com/*`, `https://t.bilibili.com/*` |
@@ -181,13 +190,14 @@ bun run check-build
 | Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*` |
 | Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*` |
 | Baidu Tieba | `https://tieba.baidu.com/*` |
-| Telegraph | `https://telegra.ph/*` |
-| Telegram Web | `https://web.telegram.org/*` |
 | Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
-| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
-| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
-| Notion | `https://www.notion.so/*`, `https://notion.so/*`, `https://app.notion.com/*`, `https://*.notion.site/*` |
+| Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
+| Taobao | `https://*.taobao.com/*` |
+| JD | `https://*.jd.com/*` |
 | Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*` |
 | Yahoo Japan(News, Search, 첫 화면) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*` |
-| Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
+| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
+| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
+| Dzen | `https://dzen.ru/*`, `https://www.dzen.ru/*` |
+| vc.ru | `https://vc.ru/*` |

@@ -26,6 +26,8 @@ const FAKE_API = `<script>
   window.browser = {
     storage: { sync: area("sync:"), local: area("local:"), onChanged: { addListener() {} } },
     runtime: {
+      id: "ext-id",
+      getURL: (path) => "chrome-extension://ext-id/" + path,
       async sendMessage(message) {
         if (message.kind === "openai-models") {
           return JSON.parse(localStorage.getItem("modelsReply") ?? '{"ok":false,"error":"not mocked"}');
@@ -42,8 +44,24 @@ const FAKE_API = `<script>
         return { ok: false, error: "not mocked" };
       },
     },
-    permissions: { async contains() { return true; }, async request() { return true; } },
+    permissions: {
+      async contains() {
+        return localStorage.getItem("permissionGranted") !== "false";
+      },
+      async request({ origins }) {
+        window.__permissionRequests = window.__permissionRequests ?? [];
+        window.__permissionRequests.push(origins);
+        localStorage.setItem("permissionGranted", "true");
+        return true;
+      },
+    },
     tabs: { async create() {} },
+    windows: {
+      async create(options) {
+        window.__windowCreateCalls = window.__windowCreateCalls ?? [];
+        window.__windowCreateCalls.push(options);
+      },
+    },
   };
 </script>`;
 
@@ -124,6 +142,219 @@ test("every site shows its own packaged logo beside its name", async () => {
     expect(src).toStartWith(`/logos/${SITES[index]!.id}.`);
     expect(width).toBeGreaterThan(0);
   });
+});
+
+test("sites are grouped by country in the existing site list", async () => {
+  await open();
+  const groups = await run<{ country: string; ids: string[] }[]>(
+    `[...document.querySelectorAll("#site-list .site-group")].map((group) => ({
+      country: group.querySelector(".site-country")?.textContent,
+      ids: [...group.querySelectorAll("input[data-site]")].map((box) => box.dataset.site),
+    }))`,
+  );
+  expect(groups).toEqual([
+    { country: "국제", ids: ["discord", "x", "notion", "github", "telegram", "telegraph"] },
+    {
+      country: "중국",
+      ids: ["douyin", "xiaohongshu", "bilibili", "qqnews", "toutiao", "weibo", "tieba", "weixin", "tencentdocs", "zhihu", "taobao", "jd"],
+    },
+    { country: "일본", ids: ["niconico", "yahoojapan"] },
+    { country: "러시아", ids: ["mailru", "vk", "dzen", "vcru"] },
+  ]);
+  expect(await run<number>(`document.querySelectorAll("#site-list input[data-site]").length`)).toBe(SITE_IDS.length);
+});
+
+test("removes the address grant button and puts 모델 불러오기 beside the model field", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: { preferredProvider: "openai-compatible", openaiBaseUrl: "https://llm.example.com/v1" },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "model-a" }] }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.querySelectorAll("#openai-model-pick option").length < 1) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  const info = await run<{
+    grant: boolean;
+    grantText: boolean;
+    button: string | null;
+    nextToPick: boolean;
+    pickLabel: string | null;
+    directBelow: boolean;
+    inputLabel: string | null;
+    inputVisible: boolean;
+    buttonInInputRow: boolean;
+    type: string | null;
+  }>(`(() => {
+    const pickRow = document.getElementById("openai-model-pick-row");
+    const pick = document.getElementById("openai-model-pick");
+    const inputRow = document.getElementById("openai-model-row");
+    const input = document.getElementById("openai-model");
+    const button = document.getElementById("openai-models-load");
+    return {
+      grant: Boolean(document.getElementById("openai-grant")),
+      grantText: [...document.querySelectorAll("button")].some((node) => node.textContent === "주소 접근 허용"),
+      button: button?.textContent ?? null,
+      nextToPick: Boolean(button && pick && button.parentElement === pickRow && pick.nextElementSibling === button),
+      pickLabel: pickRow?.querySelector("span")?.textContent ?? null,
+      directBelow: Boolean(inputRow && pickRow && (pickRow.compareDocumentPosition(inputRow) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      inputLabel: document.getElementById("openai-model-label")?.textContent ?? null,
+      inputVisible: Boolean(input?.checkVisibility()),
+      buttonInInputRow: Boolean(button && inputRow?.contains(button)),
+      type: button?.type ?? null,
+    };
+  })()`);
+  expect(info).toEqual({
+    grant: false,
+    grantText: false,
+    button: "모델 불러오기",
+    nextToPick: true,
+    pickLabel: "모델",
+    directBelow: true,
+    inputLabel: "직접 입력",
+    inputVisible: true,
+    buttonInInputRow: false,
+    type: "button",
+  });
+
+  await run(`localStorage.setItem("modelsReply", JSON.stringify({ ok: false, error: "HTTP 404" }))`);
+  await open();
+  await run(`(async () => {
+    while (document.getElementById("openai-model-error").hidden) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(
+    await run<{ pickHidden: boolean; label: string | null; nextToInput: boolean }>(`(() => {
+      const inputRow = document.getElementById("openai-model-row");
+      const input = document.getElementById("openai-model");
+      const button = document.getElementById("openai-models-load");
+      return {
+        pickHidden: !document.getElementById("openai-model-pick-row").checkVisibility(),
+        label: document.getElementById("openai-model-label")?.textContent ?? null,
+        nextToInput: Boolean(button && input && button.parentElement === inputRow && input.nextElementSibling === button),
+      };
+    })()`),
+  ).toEqual({ pickHidden: true, label: "모델", nextToInput: true });
+  await resetAll();
+});
+
+test("모델 불러오기 requests permission inside the click and then lists models", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("permissionGranted", "false");
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: { preferredProvider: "openai-compatible", openaiBaseUrl: "https://llm.example.com/v1" },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "model-a" }, { id: "model-b" }] }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.getElementById("openai-permission").textContent !== "허용 필요") {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(await run<number>(`document.querySelectorAll("#openai-model-list option").length`)).toBe(0);
+  const click = await run<{ requests: string[][]; options: number }>(`(() => {
+    window.__permissionRequests = [];
+    document.getElementById("openai-models-load").click();
+    return {
+      requests: window.__permissionRequests.slice(),
+      options: document.querySelectorAll("#openai-model-list option").length,
+    };
+  })()`);
+  expect(click.requests).toEqual([["https://llm.example.com/*"]]);
+  expect(click.options).toBe(0);
+  await run(`(async () => {
+    while (document.querySelectorAll("#openai-model-list option").length < 2) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#openai-model-list option")].map((option) => option.value)`),
+  ).toEqual(["model-a", "model-b"]);
+  expect(await run<string>(`document.getElementById("openai-permission").textContent`)).toBe("허용됨");
+  expect(await run<boolean>(`document.getElementById("openai-model-pick-row").checkVisibility()`)).toBe(true);
+  await resetAll();
+});
+
+test("direct model typing still gets permission when the server has no model list", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("permissionGranted", "false");
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: "https://llm.example.com/v1",
+        openaiModel: "typed-model",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: false, error: "HTTP 404" }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.getElementById("openai-permission").textContent !== "허용 필요") {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(await run<boolean>(`(() => {
+    const input = document.getElementById("openai-model");
+    input.value = "typed-model";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return input.disabled === false && input.value === "typed-model";
+  })()`)).toBe(true);
+  await run(`(() => {
+    window.__permissionRequests = [];
+    document.getElementById("openai-models-load").click();
+  })()`);
+  expect(await run<string[][]>(`window.__permissionRequests`)).toEqual([["https://llm.example.com/*"]]);
+  await run(`(async () => {
+    while (document.getElementById("openai-model-error").hidden) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  expect(await run<string>(`document.getElementById("openai-model-error").textContent`)).toBe(
+    "모델 목록을 불러오지 못했어요",
+  );
+  expect(await run<string>(`document.getElementById("openai-permission").textContent`)).toBe("허용됨");
+  expect(await run<boolean>(`(() => {
+    const input = document.getElementById("openai-model");
+    input.value = "typed-after";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return input.disabled === false && input.value === "typed-after";
+  })()`)).toBe(true);
+  await resetAll();
+});
+
+test("opens the popup in a separate window", async () => {
+  await resetAll();
+  await run(`localStorage.setItem("sync:settings", JSON.stringify({
+    settings: { preferredProvider: "openai-compatible" },
+  }))`);
+  await open();
+  expect(
+    await run<{ text: string | null; type: string | null; inHeader: boolean }>(`(() => {
+      const button = document.getElementById("open-window");
+      return {
+        text: button?.textContent ?? null,
+        type: button?.type ?? null,
+        inHeader: Boolean(button?.closest(".title-row")),
+      };
+    })()`),
+  ).toEqual({ text: "별도 창으로 열기", type: "button", inHeader: true });
+  await run(`(() => {
+    window.__windowCreateCalls = [];
+    document.getElementById("open-window").click();
+  })()`);
+  await run(`new Promise((done) => setTimeout(done, 10))`);
+  expect(
+    await run<{ url: string; type: string; width: number; height: number }[]>(`window.__windowCreateCalls`),
+  ).toEqual([{ url: "chrome-extension://ext-id/popup.html", type: "popup", width: 360, height: 760 }]);
+  await resetAll();
 });
 
 test("ignores a removed kook entry in old stored settings", async () => {
@@ -223,6 +454,122 @@ test("site bulk buttons change all checkboxes with one save and keep concurrent 
   expect(after.enabled).toBe(false);
   expect(Object.values(after.perSite).every((value) => value === true)).toBe(true);
   await run(`localStorage.clear()`);
+});
+
+test("kind bulk buttons change all translation scope checkboxes with one save and keep concurrent changes", async () => {
+  await resetAll();
+  await run(`localStorage.setItem("sync:settings", JSON.stringify({
+    settings: {
+      kinds: { posts: true, bios: true, names: false, channelNames: true, hashtags: true, menus: true, codeBlocks: false },
+    },
+  }))`);
+  await open();
+  const buttons = await run<{ text: string | null; type: string | null; inKinds: boolean; sameStyle: boolean }[]>(
+    `["kinds-on", "kinds-off"].map((id) => {
+      const button = document.getElementById(id);
+      const existing = document.getElementById("sites-on");
+      const style = button && getComputedStyle(button);
+      const siteStyle = existing && getComputedStyle(existing);
+      return {
+        text: button?.textContent ?? null,
+        type: button?.type ?? null,
+        inKinds: Boolean(button?.closest("#section-kinds")),
+        sameStyle: Boolean(style && siteStyle) && ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "cursor", "fontSize", "borderStyle"].every(
+          (key) => style[key] === siteStyle[key],
+        ),
+      };
+    })`,
+  );
+  expect(buttons).toEqual([
+    { text: "전체 켜짐", type: "button", inKinds: true, sameStyle: true },
+    { text: "전체 꺼짐", type: "button", inKinds: true, sameStyle: true },
+  ]);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#section-kinds input[type=checkbox]")].map((box) => box.id)`),
+  ).toEqual([
+    "kind-posts",
+    "kind-bios",
+    "kind-names",
+    "kind-channels",
+    "kind-hashtags",
+    "kind-menus",
+    "kind-code",
+    "show-toggle",
+    "override-native",
+  ]);
+
+  await run(`(() => {
+    window.__syncSetCalls = 0;
+    document.getElementById("kinds-off").click();
+    const enabled = document.getElementById("enabled");
+    enabled.checked = false;
+    enabled.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  expect(
+    await run<boolean>(`[...document.querySelectorAll("#section-kinds input[type=checkbox]")].every((box) => !box.checked)`),
+  ).toBe(true);
+  await run(`(async () => {
+    while (true) {
+      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+      if (stored && stored.enabled === false && Object.values(stored.kinds).every((value) => value === false)) break;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  })()`);
+  const off = await run<{
+    enabled: boolean;
+    kinds: Record<string, boolean>;
+    showToggle: boolean;
+    overrideNative: boolean;
+  }>(`JSON.parse(localStorage.getItem("sync:settings")).settings`);
+  expect(off.enabled).toBe(false);
+  expect(off.kinds).toEqual({
+    posts: false,
+    bios: false,
+    names: false,
+    channelNames: false,
+    hashtags: false,
+    menus: false,
+    codeBlocks: false,
+  });
+  expect(off.showToggle).toBe(false);
+  expect(off.overrideNative).toBe(false);
+  expect(await run<number>(`window.__syncSetCalls`)).toBe(2);
+
+  await run(`(() => {
+    window.__syncSetCalls = 0;
+    document.getElementById("kinds-on").click();
+  })()`);
+  await run(`(async () => {
+    while (true) {
+      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+      if (stored && Object.values(stored.kinds).every((value) => value === true) && stored.showToggle === true && stored.overrideNative === true) break;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    await new Promise((done) => setTimeout(done, 30));
+  })()`);
+  expect(
+    await run<boolean>(`[...document.querySelectorAll("#section-kinds input[type=checkbox]")].every((box) => box.checked)`),
+  ).toBe(true);
+  expect(await run<number>(`window.__syncSetCalls`)).toBe(1);
+  const on = await run<{
+    enabled: boolean;
+    kinds: Record<string, boolean>;
+    showToggle: boolean;
+    overrideNative: boolean;
+  }>(`JSON.parse(localStorage.getItem("sync:settings")).settings`);
+  expect(on.enabled).toBe(false);
+  expect(on.kinds).toEqual({
+    posts: true,
+    bios: true,
+    names: true,
+    channelNames: true,
+    hashtags: true,
+    menus: true,
+    codeBlocks: true,
+  });
+  expect(on.showToggle).toBe(true);
+  expect(on.overrideNative).toBe(true);
+  await resetAll();
 });
 
 test("offers a 메뉴·버튼 kind checkbox in the existing row style and saves it", async () => {

@@ -842,6 +842,36 @@ describe("background message handling", () => {
     expect(fromPopup.reply).toEqual({ ok: true, value: { loggedIn: false } });
   });
 
+  test("allows only popup.html extension pages for auth messages, including in a tab", async () => {
+    const popupInTab: Sender = {
+      id: "ext-id",
+      url: "chrome-extension://ext-id/popup.html",
+      tab: { id: 1 },
+    };
+    const fromPopupTab = await send({ kind: "codex-status" }, popupInTab);
+    expect(fromPopupTab).toEqual({ keptOpen: true, reply: { ok: true, value: { loggedIn: false } } });
+
+    const popupWithQuery: Sender = {
+      id: "ext-id",
+      url: "chrome-extension://ext-id/popup.html?source=window#top",
+      tab: { id: 1 },
+    };
+    expect(await send({ kind: "codex-status" }, popupWithQuery)).toEqual({
+      keptOpen: true,
+      reply: { ok: true, value: { loggedIn: false } },
+    });
+
+    for (const sender of [
+      { id: "ext-id", url: "chrome-extension://ext-id/other.html", tab: { id: 1 } },
+      { id: "ext-id", url: "https://example.com/popup.html", tab: { id: 1 } },
+    ] satisfies Sender[]) {
+      expect(await send({ kind: "codex-status" }, sender)).toEqual({
+        keptOpen: false,
+        reply: { ok: false, error: "forbidden" },
+      });
+    }
+  });
+
   test("lists OpenAI models for the popup using only the saved origin's key", async () => {
     env.sync.data.settings = {
       preferredProvider: "openai-compatible",

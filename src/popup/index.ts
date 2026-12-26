@@ -81,7 +81,41 @@ const LOGOS: Record<SiteId, string> = {
   yahoojapan: "logos/yahoojapan.ico",
   // https://www.zhihu.com/favicon.ico
   zhihu: "logos/zhihu.ico",
+  // https://www.taobao.com/favicon.ico (redirects to gw.alicdn.com)
+  taobao: "logos/taobao.ico",
+  // https://www.jd.com/favicon.ico
+  jd: "logos/jd.ico",
+  // https://dzen.ru/favicon.ico
+  dzen: "logos/dzen.ico",
+  // https://vc.ru/assets/favicon.ico
+  vcru: "logos/vcru.ico",
+  // https://github.com/favicon.ico
+  github: "logos/github.ico",
 };
+
+/** Popup site groups, in the order shown. */
+const SITE_GROUPS: readonly [country: string, ids: readonly SiteId[]][] = [
+  ["국제", ["discord", "x", "notion", "github", "telegram", "telegraph"]],
+  [
+    "중국",
+    [
+      "douyin",
+      "xiaohongshu",
+      "bilibili",
+      "qqnews",
+      "toutiao",
+      "weibo",
+      "tieba",
+      "weixin",
+      "tencentdocs",
+      "zhihu",
+      "taobao",
+      "jd",
+    ],
+  ],
+  ["일본", ["niconico", "yahoojapan"]],
+  ["러시아", ["mailru", "vk", "dzen", "vcru"]],
+];
 
 function el<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -97,15 +131,17 @@ const googleApiKey = el<HTMLInputElement>("google-api-key");
 const openaiBaseUrl = el<HTMLInputElement>("openai-base-url");
 const openaiApiKey = el<HTMLInputElement>("openai-api-key");
 const openaiModel = el<HTMLInputElement>("openai-model");
-const openaiModelPickRow = el<HTMLLabelElement>("openai-model-pick-row");
+const openaiModelPickRow = el<HTMLDivElement>("openai-model-pick-row");
 const openaiModelPick = el<HTMLSelectElement>("openai-model-pick");
 const openaiModelLabel = el<HTMLSpanElement>("openai-model-label");
+const openaiModelRow = el<HTMLDivElement>("openai-model-row");
 const openaiModelError = el<HTMLParagraphElement>("openai-model-error");
 const openaiEffort = el<HTMLSelectElement>("openai-effort");
 const openaiEffortError = el<HTMLParagraphElement>("openai-effort-error");
 const openaiModelList = el<HTMLDataListElement>("openai-model-list");
 const openaiPermission = el<HTMLParagraphElement>("openai-permission");
-const openaiGrant = el<HTMLButtonElement>("openai-grant");
+const openaiModelsLoad = el<HTMLButtonElement>("openai-models-load");
+const openWindow = el<HTMLButtonElement>("open-window");
 const codexModel = el<HTMLInputElement>("codex-model");
 const codexModelPickRow = el<HTMLLabelElement>("codex-model-pick-row");
 const codexModelPick = el<HTMLSelectElement>("codex-model-pick");
@@ -125,6 +161,8 @@ const kindChannels = el<HTMLInputElement>("kind-channels");
 const kindHashtags = el<HTMLInputElement>("kind-hashtags");
 const kindMenus = el<HTMLInputElement>("kind-menus");
 const kindCode = el<HTMLInputElement>("kind-code");
+const kindsOn = el<HTMLButtonElement>("kinds-on");
+const kindsOff = el<HTMLButtonElement>("kinds-off");
 const showToggle = el<HTMLInputElement>("show-toggle");
 const overrideNative = el<HTMLInputElement>("override-native");
 const sourceAuto = el<HTMLInputElement>("source-auto");
@@ -173,6 +211,7 @@ overrideNative.checked = settings.overrideNative;
 sourceAuto.checked = settings.sourceLanguages.length === 0;
 let codexVerifyUrl = "";
 let pendingOpenAiKey = "";
+let openaiKeyDirty = false;
 let modelsRequest = 0;
 let openaiModels: OpenAiModelInfo[] = [];
 let openaiModelsFailed = false;
@@ -229,22 +268,34 @@ function buildSourceRows(): void {
 }
 
 function buildSiteRows(): void {
-  for (const site of SITES) {
-    const row = document.createElement("label");
-    const logo = document.createElement("img");
-    logo.src = LOGOS[site.id];
-    logo.alt = "";
-    const name = document.createElement("span");
-    name.textContent = site.label;
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.dataset.site = site.id;
-    box.checked = settings.perSite[site.id];
-    box.addEventListener("change", () => {
-      void saveSettings((current) => ({ perSite: { ...current.perSite, [site.id]: box.checked } }));
-    });
-    row.append(logo, name, box);
-    siteList.append(row);
+  const sites = new Map(SITES.map((site) => [site.id, site]));
+  for (const [country, ids] of SITE_GROUPS) {
+    const group = document.createElement("div");
+    group.className = "site-group";
+    const heading = document.createElement("h2");
+    heading.className = "site-country";
+    heading.textContent = country;
+    group.append(heading);
+    for (const id of ids) {
+      const site = sites.get(id);
+      if (!site) continue;
+      const row = document.createElement("label");
+      const logo = document.createElement("img");
+      logo.src = LOGOS[site.id];
+      logo.alt = "";
+      const name = document.createElement("span");
+      name.textContent = site.label;
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.dataset.site = site.id;
+      box.checked = settings.perSite[site.id];
+      box.addEventListener("change", () => {
+        void saveSettings((current) => ({ perSite: { ...current.perSite, [site.id]: box.checked } }));
+      });
+      row.append(logo, name, box);
+      group.append(row);
+    }
+    siteList.append(group);
   }
 }
 
@@ -332,27 +383,35 @@ provider.addEventListener("change", () => {
 // Keys live in the extension vault (secrets.ts), never in sync settings. The
 // OpenAI key is tied to the origin it was entered for.
 debouncedInput(googleApiKey, () => void saveSecrets({ googleApiKey: googleApiKey.value.trim() }));
+openaiApiKey.addEventListener("input", () => {
+  openaiKeyDirty = true;
+});
 debouncedInput(openaiApiKey, () => {
   void (async () => {
-    const key = openaiApiKey.value.trim();
-    if (!key) {
-      pendingOpenAiKey = "";
-      await saveSecrets({ openaiApiKey: "", openaiApiKeyOrigin: "" });
-    } else {
-      const stored = await loadSecrets();
-      const origin = originOf(openaiBaseUrl.value);
-      // A key already bound to another origin keeps that binding; only a new or
-      // unbound key is tied to the address currently in the field.
-      const binding =
-        stored.openaiApiKey === key && stored.openaiApiKeyOrigin !== ""
-          ? stored.openaiApiKeyOrigin
-          : (origin ?? "");
-      pendingOpenAiKey = binding === "" ? key : "";
-      await saveSecrets({ openaiApiKey: key, openaiApiKeyOrigin: binding });
-    }
+    openaiKeyDirty = false;
+    await saveOpenAiKey();
     await refreshOpenAiModels();
   })();
 });
+
+async function saveOpenAiKey(): Promise<void> {
+  const key = openaiApiKey.value.trim();
+  if (!key) {
+    pendingOpenAiKey = "";
+    await saveSecrets({ openaiApiKey: "", openaiApiKeyOrigin: "" });
+    return;
+  }
+  const stored = await loadSecrets();
+  const origin = originOf(openaiBaseUrl.value);
+  // A key already bound to another origin keeps that binding; only a new or
+  // unbound key is tied to the address currently in the field.
+  const binding =
+    stored.openaiApiKey === key && stored.openaiApiKeyOrigin !== ""
+      ? stored.openaiApiKeyOrigin
+      : (origin ?? "");
+  pendingOpenAiKey = binding === "" ? key : "";
+  await saveSecrets({ openaiApiKey: key, openaiApiKeyOrigin: binding });
+}
 debouncedInput(openaiBaseUrl, () => {
   void (async () => {
     const baseUrl = openaiBaseUrl.value.trim();
@@ -413,32 +472,41 @@ codexEffort.addEventListener("change", () => {
   renderTranslationErrors();
 });
 
-openaiGrant.addEventListener("click", () => {
+openaiModelsLoad.addEventListener("click", () => {
   const pattern = originPattern(openaiBaseUrl.value);
   if (!pattern) return;
+  // Call request() synchronously inside the click: Firefox and Chrome only show
+  // the permission prompt while the user gesture is active.
+  const permission = ext().permissions.request({ origins: [pattern] }).catch(() => false);
   void (async () => {
-    let granted = false;
-    try {
-      granted = await ext().permissions.request({ origins: [pattern] });
-    } catch {
-      granted = false;
+    await permission;
+    await persist({ openaiBaseUrl: openaiBaseUrl.value.trim() });
+    if (openaiKeyDirty) {
+      openaiKeyDirty = false;
+      await saveOpenAiKey();
     }
-    openaiPermission.textContent = granted ? "허용됨" : "허용 필요";
-    if (granted) {
-      await persist({ openaiBaseUrl: openaiBaseUrl.value.trim() });
-      await refreshOpenAiModels();
-    }
+    await refreshOpenAiPermission();
+    await refreshOpenAiModels(true);
   })();
+});
+
+openWindow.addEventListener("click", () => {
+  void ext().windows.create({
+    url: ext().runtime.getURL("popup.html"),
+    type: "popup",
+    width: 360,
+    height: 760,
+  });
 });
 
 async function refreshOpenAiPermission(): Promise<void> {
   const pattern = originPattern(openaiBaseUrl.value);
   if (!pattern) {
     openaiPermission.textContent = "";
-    openaiGrant.disabled = true;
+    openaiModelsLoad.disabled = true;
     return;
   }
-  openaiGrant.disabled = false;
+  openaiModelsLoad.disabled = false;
   const granted = await ext()
     .permissions.contains({ origins: [pattern] })
     .catch(() => false);
@@ -548,8 +616,27 @@ const persistKinds = (): void => {
     },
   });
 };
-for (const box of [kindPosts, kindBios, kindNames, kindChannels, kindHashtags, kindMenus, kindCode]) {
-  box.addEventListener("change", persistKinds);
+const kindBoxes = [kindPosts, kindBios, kindNames, kindChannels, kindHashtags, kindMenus, kindCode];
+for (const box of kindBoxes) box.addEventListener("change", persistKinds);
+for (const [button, on] of [[kindsOn, true], [kindsOff, false]] as const) {
+  button.addEventListener("click", () => {
+    for (const box of [...kindBoxes, showToggle, overrideNative]) box.checked = on;
+    // One save for the whole section; the functional patch keeps concurrent edits intact.
+    void saveSettings((current) => ({
+      kinds: {
+        ...current.kinds,
+        posts: on,
+        bios: on,
+        names: on,
+        channelNames: on,
+        hashtags: on,
+        menus: on,
+        codeBlocks: on,
+      },
+      showToggle: on,
+      overrideNative: on,
+    }));
+  });
 }
 showToggle.addEventListener("change", () => void persist({ showToggle: showToggle.checked }));
 overrideNative.addEventListener(
@@ -664,9 +751,14 @@ async function refreshTranslationError(): Promise<void> {
   renderTranslationErrors();
 }
 
-async function refreshOpenAiModels(): Promise<void> {
+async function refreshOpenAiModels(force = false): Promise<void> {
   const requestId = ++modelsRequest;
-  if (!originOf(openaiBaseUrl.value)) {
+  const pattern = originPattern(openaiBaseUrl.value);
+  const allowed =
+    pattern !== null &&
+    (force || (await ext().permissions.contains({ origins: [pattern] }).catch(() => false)));
+  if (!allowed) {
+    if (requestId !== modelsRequest) return;
     openaiModels = [];
     openaiModelsFailed = false;
     openaiModelList.replaceChildren();
@@ -703,7 +795,7 @@ async function refreshOpenAiModels(): Promise<void> {
 
 function renderModelPick(
   pick: HTMLSelectElement,
-  row: HTMLLabelElement,
+  row: HTMLElement,
   label: HTMLSpanElement,
   error: HTMLParagraphElement,
   models: OpenAiModelInfo[],
@@ -739,6 +831,7 @@ function renderOpenAiModelPick(): void {
     openaiModel.value.trim(),
     openaiModelsFailed,
   );
+  (openaiModels.length > 0 ? openaiModelPickRow : openaiModelRow).append(openaiModelsLoad);
 }
 
 function renderCodexModelPick(): void {

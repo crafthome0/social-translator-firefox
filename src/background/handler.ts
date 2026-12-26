@@ -26,15 +26,21 @@ export interface Sender {
   tab?: unknown;
 }
 
+function isPopupPage(sender: Sender): boolean {
+  const runtime = ext().runtime;
+  if (typeof sender.url !== "string") return false;
+  return sender.url.split(/[?#]/, 1)[0] === runtime.getURL("popup.html");
+}
+
 /**
- * Only this extension's own content scripts and extension pages may talk to the
- * background. Auth messages are limited further to extension pages (popup).
+ * Only this extension's own content scripts and popup.html may talk to the
+ * background. Auth messages are limited further to popup.html, including when
+ * that page is opened in a tab or its own window.
  */
 export function isTrustedSender(sender: Sender): boolean {
   const runtime = ext().runtime;
   if (sender.id !== runtime.id) return false;
-  if (sender.tab !== undefined) return true;
-  return typeof sender.url === "string" && sender.url.startsWith(runtime.getURL(""));
+  return isPopupPage(sender) || sender.tab !== undefined;
 }
 
 export function handleMessage(
@@ -45,7 +51,7 @@ export function handleMessage(
   if (!isTrustedSender(sender)) return false;
   const message = parseMessage(raw);
   if (!message) return false;
-  if (message.kind !== "translate-batch" && sender.tab !== undefined) {
+  if (message.kind !== "translate-batch" && !isPopupPage(sender)) {
     sendResponse({ ok: false, error: "forbidden" });
     return false;
   }

@@ -62,11 +62,12 @@ beforeEach(async () => {
 });
 
 describe("sites", () => {
-  test("defines all 19 ids with unique matches", () => {
+  test("defines all 24 ids with unique matches", () => {
     expect(SITE_IDS).toEqual([
-      "discord", "x", "douyin", "xiaohongshu", "bilibili", "qqnews", "toutiao",
-      "weibo", "tieba", "telegraph", "telegram", "weixin", "mailru", "vk", "tencentdocs", "notion",
-      "niconico", "yahoojapan", "zhihu",
+      "discord", "x", "notion", "github", "telegram", "telegraph",
+      "douyin", "xiaohongshu", "bilibili", "qqnews", "toutiao", "weibo", "tieba",
+      "weixin", "tencentdocs", "zhihu", "taobao", "jd", "niconico", "yahoojapan",
+      "mailru", "vk", "dzen", "vcru",
     ]);
     expect(SITE_MATCHES.length).toBe(new Set(SITE_MATCHES).size);
     expect(SITE_MATCHES.some((pattern) => pattern.includes("<all_urls>"))).toBe(false);
@@ -100,6 +101,12 @@ describe("sites", () => {
       "https://www.zhihu.com/*",
       "https://zhihu.com/*",
       "https://zhuanlan.zhihu.com/*",
+      "https://*.taobao.com/*",
+      "https://*.jd.com/*",
+      "https://dzen.ru/*",
+      "https://www.dzen.ru/*",
+      "https://vc.ru/*",
+      "https://github.com/*",
     ]) {
       expect(SITE_MATCHES).toContain(pattern);
     }
@@ -141,9 +148,24 @@ describe("sites", () => {
     }
   });
 
-  test("all 19 sites default on", () => {
-    expect(SITES).toHaveLength(19);
+  test("all 24 sites default on", () => {
+    expect(SITES).toHaveLength(24);
     for (const site of SITES) expect(site.defaultEnabled).toBe(true);
+  });
+
+  test("shows Dzen, vc.ru, Taobao, JD, and GitHub with their hosts", () => {
+    const expected = [
+      ["dzen", "Dzen", ["https://dzen.ru/*", "https://www.dzen.ru/*"]],
+      ["vcru", "vc.ru", ["https://vc.ru/*"]],
+      ["taobao", "Taobao", ["https://*.taobao.com/*"]],
+      ["jd", "JD", ["https://*.jd.com/*"]],
+      ["github", "GitHub", ["https://github.com/*"]],
+    ] as const;
+    for (const [id, label, matches] of expected) {
+      const site = SITES.find((entry) => entry.id === id);
+      expect(site?.label).toBe(label);
+      expect(site?.matches).toEqual([...matches]);
+    }
   });
 
   test("shows Niconico, Yahoo Japan, and Zhihu with their hosts", () => {

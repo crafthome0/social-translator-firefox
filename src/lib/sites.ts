@@ -3,11 +3,16 @@
  * matches, and whether it is on by default.
  *
  * Every site is on by default; turning a site off in the popup is respected.
+ * The order here is the country order shown in the popup.
  */
 
 export type SiteId =
   | "discord"
   | "x"
+  | "notion"
+  | "github"
+  | "telegram"
+  | "telegraph"
   | "douyin"
   | "xiaohongshu"
   | "bilibili"
@@ -15,16 +20,17 @@ export type SiteId =
   | "toutiao"
   | "weibo"
   | "tieba"
-  | "telegraph"
-  | "telegram"
   | "weixin"
-  | "mailru"
-  | "vk"
   | "tencentdocs"
-  | "notion"
+  | "zhihu"
+  | "taobao"
+  | "jd"
   | "niconico"
   | "yahoojapan"
-  | "zhihu";
+  | "mailru"
+  | "vk"
+  | "dzen"
+  | "vcru";
 
 export interface SiteInfo {
   id: SiteId;
@@ -38,6 +44,15 @@ export interface SiteInfo {
 export const SITES: readonly SiteInfo[] = [
   { id: "discord", label: "Discord", matches: ["https://discord.com/*"], defaultEnabled: true },
   { id: "x", label: "X", matches: ["https://x.com/*"], defaultEnabled: true },
+  {
+    id: "notion",
+    label: "Notion",
+    matches: ["https://www.notion.so/*", "https://notion.so/*", "https://app.notion.com/*", "https://*.notion.site/*"],
+    defaultEnabled: true,
+  },
+  { id: "github", label: "GitHub", matches: ["https://github.com/*"], defaultEnabled: true },
+  { id: "telegram", label: "Telegram Web", matches: ["https://web.telegram.org/*"], defaultEnabled: true },
+  { id: "telegraph", label: "Telegraph", matches: ["https://telegra.ph/*"], defaultEnabled: true },
   { id: "douyin", label: "Douyin", matches: ["https://www.douyin.com/*"], defaultEnabled: true },
   {
     id: "xiaohongshu",
@@ -81,8 +96,6 @@ export const SITES: readonly SiteInfo[] = [
     matches: ["https://tieba.baidu.com/*"],
     defaultEnabled: true,
   },
-  { id: "telegraph", label: "Telegraph", matches: ["https://telegra.ph/*"], defaultEnabled: true },
-  { id: "telegram", label: "Telegram Web", matches: ["https://web.telegram.org/*"], defaultEnabled: true },
   {
     id: "weixin",
     label: "Weixin / QQ Web",
@@ -96,25 +109,15 @@ export const SITES: readonly SiteInfo[] = [
     ],
     defaultEnabled: true,
   },
-  {
-    id: "mailru",
-    label: "Mail.ru",
-    matches: ["https://e.mail.ru/*", "https://mail.ru/*", "https://news.mail.ru/*"],
-    defaultEnabled: true,
-  },
-  {
-    id: "vk",
-    label: "VK",
-    matches: ["https://vk.com/*", "https://m.vk.com/*", "https://vk.ru/*", "https://m.vk.ru/*"],
-    defaultEnabled: true,
-  },
   { id: "tencentdocs", label: "Tencent Docs", matches: ["https://docs.qq.com/*"], defaultEnabled: true },
   {
-    id: "notion",
-    label: "Notion",
-    matches: ["https://www.notion.so/*", "https://notion.so/*", "https://app.notion.com/*", "https://*.notion.site/*"],
+    id: "zhihu",
+    label: "Zhihu",
+    matches: ["https://www.zhihu.com/*", "https://zhihu.com/*", "https://zhuanlan.zhihu.com/*"],
     defaultEnabled: true,
   },
+  { id: "taobao", label: "Taobao", matches: ["https://*.taobao.com/*"], defaultEnabled: true },
+  { id: "jd", label: "JD", matches: ["https://*.jd.com/*"], defaultEnabled: true },
   {
     id: "niconico",
     label: "Niconico",
@@ -133,11 +136,24 @@ export const SITES: readonly SiteInfo[] = [
     defaultEnabled: true,
   },
   {
-    id: "zhihu",
-    label: "Zhihu",
-    matches: ["https://www.zhihu.com/*", "https://zhihu.com/*", "https://zhuanlan.zhihu.com/*"],
+    id: "mailru",
+    label: "Mail.ru",
+    matches: ["https://e.mail.ru/*", "https://mail.ru/*", "https://news.mail.ru/*"],
     defaultEnabled: true,
   },
+  {
+    id: "vk",
+    label: "VK",
+    matches: ["https://vk.com/*", "https://m.vk.com/*", "https://vk.ru/*", "https://m.vk.ru/*"],
+    defaultEnabled: true,
+  },
+  {
+    id: "dzen",
+    label: "Dzen",
+    matches: ["https://dzen.ru/*", "https://www.dzen.ru/*"],
+    defaultEnabled: true,
+  },
+  { id: "vcru", label: "vc.ru", matches: ["https://vc.ru/*"], defaultEnabled: true },
 ];
 
 export const SITE_IDS: readonly SiteId[] = SITES.map((site) => site.id);
