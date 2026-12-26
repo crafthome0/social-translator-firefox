@@ -118,6 +118,8 @@ const SECTIONS = "home explore notifications messages jobs compose settings sear
 
 export const xAdapter: PlatformAdapter = {
   id: "x",
+  rulesEndAtAccount: true,
+  accountPages: /\/(?:settings|login|logout|account|i\/(?:flow|jf|verified|premium)\S*)(?:\/|$)/,
 
   // A handle has at least four letters. The user's own "Profile" entry leads to one too, but says so in X's words.
   isProfileLink: (link, path) => path.length > 4 && isHandle(path, SECTIONS) && link.dataset.testid !== "AppTabBar_Profile_Link",

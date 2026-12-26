@@ -66,17 +66,13 @@ describe("GitHub", () => {
   });
 });
 
-describe("private screens of GitHub, vc.ru and Dzen are not read at all", () => {
+describe("addresses of the new sites", () => {
   const at = (url: string) => SITE_ADAPTERS.filter((site) => site.matches(new URL(url))).map((site) => site.id);
 
-  test("by address", () => {
-    for (const url of [
-      "https://github.com/settings/profile", "https://github.com/login", "https://github.com/account/billing", "https://github.com/example-user/demo-tool/settings/access", "https://github.com/organizations/example/settings/profile",
-      "https://vc.ru/settings", "https://dzen.ru/profile/settings",
-    ]) expect([url, at(url)]).toEqual([url, []]);
+  test("their screens about the user belong to them as well", () => {
     for (const [url, id] of [
       ["https://s.taobao.com/search?q=x", "taobao"], ["https://shop100.taobao.com/", "taobao"], ["https://cart.taobao.com/cart.htm", "taobao"], ["https://excashier.alipay.com/x", "taobao"], ["https://order.jd.com/center/list.action", "jd"], ["https://world.taobao.com/", "taobao"], ["https://search.jd.com/Search?keyword=x", "jd"], ["https://help.jd.com/user/issue.html", "jd"],
-      ["https://github.com/example-user/order-tool", "github"], ["https://www.dzen.ru/", "dzen"],
+      ["https://github.com/example-user/order-tool", "github"], ["https://www.dzen.ru/", "dzen"], ["https://github.com/settings/profile", "github"], ["https://github.com/login", "github"], ["https://vc.ru/settings", "vcru"], ["https://dzen.ru/profile/settings", "dzen"],
     ] as const) expect([url, at(url)]).toEqual([url, [id]]);
   });
 

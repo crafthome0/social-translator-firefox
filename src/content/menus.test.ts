@@ -106,13 +106,13 @@ describe("menus, tabs and buttons", () => {
     expect(await page.sent()).toEqual([]);
   });
 
-  test("drafts, private dialogs, conversations and the account stay out", async () => {
+  test("drafts, conversations and personal values stay out, the words around them do not", async () => {
     page = await openPage(TOUTIAO, `<div contenteditable="true"><button>草稿按钮</button></div>
-      <div role="dialog"><h2>绑定</h2><input type="password"><button>私密按钮</button></div>
-      <div role="dialog"><h2>付款方式</h2><button>私密银行</button></div>
-      <aside><div class="chat-list"><a>私聊对象</a></div><div class="account-menu"><a>我的账号名</a></div></aside>
+      <div role="dialog"><h2>绑定手机</h2><input type="password" value="密码内容"><button>确认绑定</button></div>
+      <div role="dialog"><h2>付款方式</h2><span>6222000011112222</span><button>添加银行卡</button></div>
+      <aside><div class="chat-list"><a>私聊对象</a></div><div class="account-menu"><a>晴天小猫</a><a>账号设置</a></div></aside>
       <form><input type="search"><button>搜索一下</button></form>`);
-    expect(await page.sent()).toEqual(["搜索一下"]);
+    expect(all(await page.sent())).toEqual(all(["绑定手机", "确认绑定", "付款方式", "添加银行卡", "账号设置", "搜索一下"]));
   });
 
   test("a sidebar that may hold conversations gives only real controls", async () => {

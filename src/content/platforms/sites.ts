@@ -45,6 +45,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "bilibili",
     hosts: ["www.bilibili.com", "t.bilibili.com"],
+    accountHosts: ["passport.bilibili.com", "account.bilibili.com", "space.bilibili.com"],
     // Seen: comments are Lit components nested five shadow roots deep.
     shadowHosts:
       "bili-comments, bili-comment-thread-renderer, bili-comment-renderer, bili-comment-replies-renderer, bili-comment-reply-renderer, bili-rich-text",
@@ -74,6 +75,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "toutiao",
     hosts: ["www.toutiao.com", "m.toutiao.com"],
+    accountHosts: ["sso.toutiao.com"],
     rules: [
       // Seen on www: the feed, an article, a video page, and comments. m. is unverified.
       { kind: "post", selector: '[class*="feed-card-"] a.title, .feed-card-wtt-l .content, .five-item .title' },
@@ -87,6 +89,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "weibo",
     hosts: ["weibo.com", "www.weibo.com", "weibo.cn", "www.weibo.cn", "m.weibo.cn"],
+    accountHosts: ["passport.weibo.com", "account.weibo.com"],
     rules: [
       // Seen on desktop: the front page, a post with its comments, and a profile. Class
       // names end in a build hash, so those are matched by their stable part.
@@ -108,6 +111,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "tieba",
     hosts: ["tieba.baidu.com"],
+    accountHosts: ["passport.baidu.com"],
     rules: [
       // Seen: a hot-topic page and its list of threads, still in the earlier design.
       { kind: "post", selector: ".topic-title, .topic-desc, .thread-item .title, .thread-item .content" },
@@ -132,6 +136,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "niconico",
     hosts: ["www.nicovideo.jp", "nicovideo.jp", "live.nicovideo.jp"],
+    accountHosts: ["account.nicovideo.jp"],
     // The comments that fly over a video are painted on a canvas, so only the list beside
     // the player can be translated.
     rules: [
@@ -152,6 +157,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "yahoojapan",
     hosts: ["www.yahoo.co.jp", "yahoo.co.jp", "news.yahoo.co.jp", "search.yahoo.co.jp"],
+    accountHosts: ["login.yahoo.co.jp", "accounts.yahoo.co.jp"],
     rules: [
       // Seen on the front page and News: headlines, whose classes are build hashes while their links are not.
       {
@@ -206,9 +212,10 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "vk",
     hosts: ["vk.com", "vk.ru", "m.vk.com", "m.vk.ru"],
+    accountHosts: ["id.vk.com", "id.vk.ru"],
     sections: [
       ..."feed im friends groups video videos clips audio audios music apps games market services docs photos albums".split(" "),
-      ..."fave bookmarks support help about jobs dev terms privacy join login restore ads calls mail stickers menu discover".split(" "),
+      ..."wall gifts stories edit settings faq fave bookmarks support help about jobs dev terms privacy join login restore ads calls mail stickers menu discover".split(" "),
     ],
     rules: [
       // Seen: community walls on desktop and mobile. Private messages are not targeted.
@@ -223,6 +230,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "mailru",
     hosts: ["mail.ru", "news.mail.ru"],
+    accountHosts: ["id.mail.ru", "account.mail.ru"],
     rules: [
       // Seen: the portal's news block, and a news article.
       { kind: "post", selector: ".news-main__title, .news-main__desc, .news-item > .news-item-link" },
@@ -243,10 +251,11 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "telegram",
     hosts: ["web.telegram.org"],
+    accountBoxes: "#auth-pages, .auth-form, #auth-qr-form, #auth-phone-number-form, .settings-container, #Settings",
     privateSidebar: true,
     privateLists: ".chatlist, .chat-list, .ListItem, .search-group, .chat-info, .ChatInfo, .profile-content, .Profile, .reply-markup, " +
       ".pinned-container, .pinned-message, .HeaderPinnedMessage, .HeaderPinnedMessageWrapper, .EmbeddedMessage, .reply, .InlineButtons, " +
-      ".peer-title, .fullName, .settings-container, #Settings",
+      ".peer-title, .fullName",
     isChat: true,
     // Source: morethanwords/tweb (/k) and Ajaxy/telegram-tt (/a). Both fill the box for
     // editing a message from its data, but build a quote reply from the text on screen,
@@ -257,6 +266,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "weixin",
     hosts: ["wx.qq.com", "wx2.qq.com", "wx8.qq.com", "web.wechat.com", "web.weixin.qq.com", "mp.weixin.qq.com"],
+    accountBoxes: ".login, .login_box, .lang",
     privateSidebar: true,
     privateLists: ".chat_list, .contact_list, .nav_view, .chat_item, .contact_item, .header .info, .title_wrap, .members_wrp",
     // Source: the Angular templates and script that wx.qq.com serves before login.
@@ -316,6 +326,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "dzen",
     hosts: ["dzen.ru", "www.dzen.ru"],
+    accountHosts: ["passport.yandex.ru"],
     // Classes end in a build hash and start with the name of the bundle, so the part between is matched.
     rules: [
       // Seen: cards on the front page, of articles and of videos.
@@ -334,7 +345,6 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     sections: "news articles video shorts explore about predictions games tv".split(" "),
     // The weather comes with the reader's own city.
     privateLists: '[data-testid="weather-widget"]',
-    privatePages: /\/(?:profile|settings|passport)(?:\/|$)/,
   }),
   defineSite({
     id: "vcru",
@@ -347,7 +357,6 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "name", selector: ".author__name" },
     ],
     post: ".content",
-    privatePages: /\/(?:settings|account|m)(?:\/|$)/,
   }),
   defineSite({
     id: "taobao",

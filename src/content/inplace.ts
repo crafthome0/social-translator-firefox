@@ -141,6 +141,8 @@ export interface Replacement {
   lendOriginal?(): void;
   /** The element whose text this replaces. */
   readonly body: HTMLElement;
+  /** Whether any of its texts stands in this element, outside what `ignore` names. */
+  covers?(el: HTMLElement, ignore?: string): boolean;
   /** How much longer the text is than the site made it. */
   growth?(): number;
   /** Whether a translation is on the page, or behind its original/translation button. */
@@ -270,7 +272,7 @@ interface GroupMember {
 export function createReplacement(
   container: HTMLElement,
   body: HTMLElement,
-  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; menu?: boolean; verbatim?: RegExp; isPersonal?: (node: Text) => boolean } = {},
+  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; menu?: boolean; verbatim?: readonly RegExp[]; isPersonal?: (node: Text) => boolean } = {},
 ): Replacement {
   const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
@@ -435,6 +437,8 @@ export function createReplacement(
       requestAnimationFrame(() => applied && !showingOriginal && write(applied));
     },
 
+    covers: (el, ignore) => nodes.some((node) => el.contains(node) && !(ignore && node.parentElement?.closest(ignore))),
+
     growth: () => {
       const current = applied;
       if (!current) return 0;
@@ -490,7 +494,7 @@ export interface CaptureOptions {
   /** A control's label: short words count, and its badge and shortcut are kept. */
   menu?: boolean;
   /** Words with this shape are not sent, and stay in their place. */
-  verbatim?: RegExp;
+  verbatim?: readonly RegExp[];
   /** Texts about a person, which are neither sent nor changed. */
   isPersonal?: (node: Text) => boolean;
 }

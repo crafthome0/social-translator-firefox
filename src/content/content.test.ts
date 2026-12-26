@@ -321,7 +321,7 @@ describe("auto mode leaves nothing to press", () => {
   });
 
   test("Discord entered from its login page", async () => {
-    page = await openPage("https://discord.com/login", `<ol><li id="chat-messages-1-2"><div id="message-content-2">你好朋友们</div></li></ol>`);
+    page = await openPage("https://discord.com/app", `<ol><li id="chat-messages-1-2"><div id="message-content-2">你好朋友们</div></li></ol>`);
     expect(await page.sent()).toEqual([]);
     await page.run(`fakeLocation.href = "https://discord.com/channels/1/2"`);
     await page.run(`new Promise((done) => setTimeout(done, 3800))`);

@@ -33,7 +33,7 @@ const VERBATIM_TEXT = new RegExp(
 
 const SECTIONS = new Set(
   ("about account apps blog collections contact copilot customer-stories dashboard discussions enterprise events explore features issues join login logout " +
-    "marketplace mcp mobile new notifications orgs partners premium-support pricing pulls readme resources search security settings signup site " +
+    "marketplace mcp mobile new notifications orgs partners password_reset premium-support pricing pulls readme resources search security settings signup site " +
     "solutions sponsors stars team topics trending why-github").split(" "),
 );
 
@@ -69,5 +69,5 @@ export const GITHUB = {
   isProfileLink: isNameLink,
   // "Quote reply" takes the words of the comment on screen.
   quoteControls: '.js-comment-quote-reply, [role="menuitem"]',
-  privatePages: /^[^/]+\/(?:login|logout|sessions?|join|signup|password_reset|settings|account|organizations|codespaces)(?:\/|$)|\/settings(?:\/|$)/,
+  accountPages: /^[^/]+\/(?:login|logout|sessions?|join|signup|password_reset|settings|account|organizations|codespaces)(?:\/|$)|\/settings(?:\/|$)/,
 } satisfies Partial<SiteSpec>;

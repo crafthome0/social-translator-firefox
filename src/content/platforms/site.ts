@@ -30,11 +30,14 @@ export interface SiteSpec {
   privateLists?: string;
   /** The site's own one-word paths. Any other one is somebody's page. */
   sections?: readonly string[];
-  /** Tested on host and path: pages about the user's account or orders, where nothing is read at all. */
-  privatePages?: RegExp;
-  isPersonal?: PlatformAdapter["isPersonal"];
-  /** Texts that no selector can name. */
-  findMore?: (root: ParentNode) => Pick<Target, "kind" | "body">[];
+  /** Hosts of the same service for logging in and the account. In the manifest under the same site. */
+  accountHosts?: readonly string[];
+  /** Tested on host and path: conversations and the like, where nothing is read at all. */
+  closedPages?: RegExp;
+  accountPages?: RegExp;
+  accountTitles?: RegExp;
+  accountBoxes?: string;
+  watchesValues?: boolean;
   isProfileLink?: PlatformAdapter["isProfileLink"];
   verbatim?: PlatformAdapter["verbatim"];
   quoteControls?: string;
@@ -48,15 +51,18 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     ...(spec.privateSidebar ? { privateSidebar: true } : {}),
     ...(spec.isProfileLink ? { isProfileLink: spec.isProfileLink } : {}),
     ...(spec.verbatim ? { verbatim: spec.verbatim } : {}),
-    ...(spec.isPersonal ? { isPersonal: spec.isPersonal } : {}),
+    ...(spec.accountPages ? { accountPages: spec.accountPages } : {}),
+    ...(spec.accountTitles ? { accountTitles: spec.accountTitles } : {}),
+    ...(spec.accountBoxes ? { accountBoxes: spec.accountBoxes } : {}),
+    ...(spec.watchesValues ? { watchesValues: true } : {}),
     ...(spec.quoteControls ? { quoteControls: spec.quoteControls } : {}),
     isPrivate: (el) =>
       (!!spec.privateLists && el.closest(spec.privateLists) !== null) || (spec.readEditable === true && isDocumentName(el)),
-    ...(spec.sections ? { isProfileLink: (_link, path) => isHandle(path, spec.sections!) } : {}),
+    ...(spec.sections ? { isProfileLink: (_link, path) => isHandle(path, spec.sections!), hasProfileAt: (path: string) => isHandle(path, spec.sections!) } : {}),
 
     matches: ({ hostname, pathname }) =>
-      !spec.privatePages?.test(hostname + pathname) &&
-      (spec.hosts.some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)) ||
+      !spec.closedPages?.test(hostname + pathname) &&
+      ([...spec.hosts, ...(spec.accountHosts ?? [])].some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)) ||
         spec.numberedHosts?.test(hostname) === true),
 
     observeRoot: () => document.body,
@@ -85,9 +91,6 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
           }
         }
       }
-      for (const { kind, body } of spec.findMore ? scopes.flatMap(spec.findMore) : []) {
-        targets.push({ kind, container: body, body, toggleable: false });
-      }
       return targets;
     },
   };
@@ -96,7 +99,9 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
 /** `/somebody`, unless it is one of the site's own sections. */
 export function isHandle(path: string, sections: readonly string[]): boolean {
   const word = /^\/([\w.]+)\/?$/.exec(path)?.[1];
-  return word !== undefined && !word.endsWith(".php") && !sections.includes(word.toLowerCase());
+  if (word === undefined || word.endsWith(".php")) return false;
+  // `/wall1` is a section too, of the person with that number.
+  return !sections.includes(word.toLowerCase()) && !sections.includes(word.toLowerCase().replace(/\d+$/, ""));
 }
 
 /** The window is titled after the open document, whose name is also on a button. */

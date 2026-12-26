@@ -369,17 +369,17 @@ describe("private text", () => {
 });
 
 describe("Discord's own screens", () => {
-  const screens: Record<string, string> = {
-    settings: `<div class="layer_a"><div class="standardSidebarView_b"><h1>我的账号</h1><div class="description__c">电子邮件地址设置</div><div class="card_d"><span>账单信息</span></div></div></div>`,
-    "backup codes": `<div class="layerContainer_a"><div role="dialog" class="modal_b"><h1>两步验证</h1><ul class="backupCodes_c"><li>请保存这些代码</li></ul></div></div>`,
-    billing: `<div role="dialog" class="modal_b"><div class="paymentModal_c"><span>付款方式说明</span></div></div>`,
-    "OAuth request": `<div role="dialog" class="modal_b"><div class="oauth2Wrapper_c"><span>外部应用想要访问</span></div></div>`,
-    "password prompt": `<div role="dialog" class="modal_b"><span>请确认你的身份</span><input type="password"></div>`,
+  const screens: Record<string, [html: string, sent: string[]]> = {
+    settings: [`<div class="layer_a"><div class="standardSidebarView_b"><h1>我的账号</h1><div class="description__c">电子邮件地址设置</div><div class="card_d"><span>账单信息</span></div><div><h3>用户名</h3><span>晴天小猫</span></div><div>邮箱：tester@example.com</div></div></div>`, ["我的账号", "电子邮件地址设置", "账单信息", "用户名", "邮箱："]],
+    "backup codes": [`<div class="layerContainer_a"><div role="dialog" class="modal_b"><h1>两步验证</h1><p>请保存这些代码</p><ul class="backupCodes_c"><li>a1b2-c3d4</li><li>8765 4321</li></ul></div></div>`, ["两步验证", "请保存这些代码"]],
+    billing: [`<div role="dialog" class="modal_b"><div class="paymentModal_c"><span>付款方式说明</span><span>6222000011112222</span></div></div>`, ["付款方式说明"]],
+    "OAuth request": [`<div role="dialog" class="modal_b"><div class="oauth2Wrapper_c"><span>外部应用想要访问</span></div></div>`, ["外部应用想要访问"]],
+    "password prompt": [`<div role="dialog" class="modal_b"><span>请确认你的身份</span><input type="password" value="密码内容"></div>`, ["请确认你的身份"]],
   };
-  for (const [name, html] of Object.entries(screens)) {
-    test(`${name} is left alone, the chat is not`, async () => {
+  for (const [name, [html, sent]] of Object.entries(screens)) {
+    test(`${name}: the words are translated, the values are not`, async () => {
       page = await openPage(DISCORD, chat(message(1, "你好朋友们")) + html);
-      expect(await page.sent()).toEqual(["你好朋友们"]);
+      expect((await page.sent()).sort()).toEqual(["你好朋友们", ...sent].sort());
     });
   }
 
@@ -415,14 +415,14 @@ describe("Discord's own screens", () => {
     expect((await page.sent()).sort()).toEqual(["你好朋友们", "测试用户乙"].sort());
   });
 
-  test("nothing is read once the app leaves the channels", async () => {
+  test("a request from another app is read as well, and our own words never are", async () => {
     page = await openPage(DISCORD, chat(message(1, "你好朋友们")));
     await page.run(`(async () => {
       fakeLocation.href = "https://discord.com/oauth2/authorize?client_id=1";
       document.body.insertAdjacentHTML("beforeend", '<div role="dialog"><span>授权此应用</span></div>');
       ${SETTLE}
     })()`);
-    expect(await page.sent()).toEqual(["你好朋友们"]);
+    expect(await page.sent()).toEqual(["你好朋友们", "授权此应用"]);
   });
 });
 

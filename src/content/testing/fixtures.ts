@@ -168,7 +168,7 @@ export const FIXTURES: Fixture[] = [
       <div class="thread-card"><a class="thread-card-content"><div class="thread-title"><span class="tip">求助</span><span class="title-text">主页贴子的标题</span></div><div class="thread-content"><div class="tb-richtext"><span class="text">主页贴子的正文</span></div></div></a>
         <a class="forum-source"><span class="from">发表于：</span><span class="forum">来源示例</span><span>吧</span></a></div>
       <div class="user-intro"><div class="text-folding-container"><span class="text-content">编写的个人简介</span></div></div>`,
-    sent: ["求助", "主页贴子的标题", "主页贴子的正文", "来源示例", "编写的个人简介"],
+    sent: ["求助", "主页贴子的标题", "主页贴子的正文", "来源示例", "编写的个人简介", "发表于：", "吧"],
   },
   {
     id: "tieba",

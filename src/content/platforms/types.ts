@@ -1,4 +1,5 @@
 import type { SiteId } from "../../lib/sites";
+import type { Region } from "../screens";
 
 /** Marker attribute set on every element this extension has processed. */
 export const PROCESSED_ATTR = "data-social-translator";
@@ -37,6 +38,8 @@ export interface Target {
   readonly toggleAnchor?: HTMLElement;
   /** Selector for site chrome inside `body` that is not prose. */
   readonly ignore?: string;
+  /** Where personal values may stand in it, see `screens.ts`. */
+  readonly region?: Region;
   /** The body is an editable document. Honoured by the overlay only. */
   readonly readEditable?: boolean;
   /**
@@ -61,12 +64,21 @@ export interface PlatformAdapter {
   findTargets(root: ParentNode): Target[];
   /** Its sidebar lists conversations or documents, so only real controls there are labels. */
   readonly privateSidebar?: boolean;
-  /** Parts of the site that describe the user or hold a document, where not even labels are read. */
+  /** Names of people and conversations, and documents themselves, where not even labels are read. */
   isPrivate?(el: HTMLElement): boolean;
   /** Words with this shape stay as they are, and are not sent. Global. */
   verbatim?(): RegExp;
-  /** Whether a text is about a person, on a site whose screens about the user are translated. Replaces the general rules for those. */
-  isPersonal?(node: Text): boolean;
+  /** Pages about the user, on host and path, where the general rule does not fit. */
+  readonly accountPages?: RegExp;
+  readonly accountTitles?: RegExp;
+  /** Boxes about the user inside other pages. */
+  readonly accountBoxes?: string;
+  /** Personal values are looked for on every page, not only on those about the user. */
+  readonly watchesValues?: boolean;
+  /** The rules for posts do not fit the pages about the user, so everything there is read anew. */
+  readonly rulesEndAtAccount?: boolean;
+  /** Whether a path is somebody's page, where the general rule does not tell. */
+  hasProfileAt?(path: string): boolean;
   /** Controls that make the page read its own texts, for a quote or an order. `*` counts sending a form as well. */
   readonly quoteControls?: string;
   /** Whether a link leads to a person, where the site's addresses do not say so by themselves. */

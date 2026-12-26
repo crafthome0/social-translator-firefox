@@ -1,4 +1,3 @@
-import { isPrivateDialog } from "../safety";
 import { queryFirstMatching, type PlatformAdapter, type Target } from "./types";
 
 /**
@@ -128,10 +127,15 @@ const EMBED_SELECTORS = [
 export const discordAdapter: PlatformAdapter = {
   id: "discord",
   privateSidebar: true,
-  isPrivate: (el) => isPrivateScreen(el) || el.closest(PRIVATE_LABEL_SELECTOR) !== null,
+  isPrivate: (el) => el.closest(PRIVATE_LABEL_SELECTOR) !== null,
+  get accountBoxes() {
+    return ACCOUNT_SELECTOR;
+  },
+  accountPages: /\/(?:login|register|oauth2|reset|verify)(?:\/|$)/,
+  rulesEndAtAccount: true,
 
   matches(url) {
-    return url.hostname === "discord.com" && url.pathname.startsWith("/channels/");
+    return url.hostname === "discord.com" && /^\/(?:channels\/|(?:login|register|oauth2|reset|verify)(?:\/|$))/.test(url.pathname);
   },
 
   observeRoot() {
@@ -172,20 +176,16 @@ export const discordAdapter: PlatformAdapter = {
     }
     // Document-scoped: the sidebar, the channel header, and popout layers all
     // live outside the message scroller we observe.
-    const outside = [...findChannels(), ...findChrome(), ...findPopouts(), ...findForumCards()];
-    return [...targets, ...outside.filter(({ body }) => !isPrivateScreen(body))];
+    return [...targets, ...findChannels(), ...findChrome(), ...findPopouts(), ...findForumCards()];
   },
 };
 
 /**
- * Discord's own account screens: settings, login, two-factor and backup codes, billing,
- * and requests from outside apps. They describe the user rather than hold anyone's
- * message, so they never go to a translation engine.
- *
- * Matched three ways because none of these screens could be opened to check: by class,
- * by a field that only such a screen has, and by the heading of the dialog.
+ * Discord's own account screens: settings, login, two-factor and backup codes, billing, and
+ * requests from outside apps. None could be opened to check, so they are told by class here,
+ * and by their fields and headings in `screens.ts`.
  */
-const PRIVATE_SCREEN_SELECTOR = [
+const ACCOUNT_SELECTOR = [
   '[class*="standardSidebarView"]',
   ...["settings", "account", "billing", "payment", "subscription", "backupCode", "mfa", "twoFactor", "oauth", "authorize", "password", "login"].map(
     (word) => `[class*="${word}" i]`,
@@ -196,14 +196,6 @@ const PRIVATE_SCREEN_SELECTOR = [
 /** The user's own bar at the bottom, their servers, and the people they talk to. */
 const PRIVATE_LABEL_SELECTOR =
   '[class*="panels_"], [class*="nameTag"], [class*="avatarWrapper"], [class*="guilds_"], [data-list-item-id^="guildsnav"], [class*="member_"], [href^="/channels/@me/"]';
-
-function isPrivateScreen(el: HTMLElement): boolean {
-  return (
-    el.closest(PRIVATE_SCREEN_SELECTOR) !== null ||
-    isPrivateDialog(el) ||
-    !!el.closest('[role="dialog"], [class*="modal" i]')?.querySelector(PRIVATE_SCREEN_SELECTOR)
-  );
-}
 
 /**
  * Embed bodies and component buttons, leaf by leaf, sharing one toggle per block.

@@ -10,6 +10,8 @@ import {
   type Replacement,
 } from "./inplace";
 import { findMenus, PRESSABLE } from "./menus";
+import { isPersonal, valuePatterns } from "./personal";
+import { findRegions, isProfilePage } from "./screens";
 import { keepAtEnd } from "./scroll";
 import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
 import { EDITOR_ATTRIBUTES, editorsIn, isBeingEdited, isEditable, isEditor, isElement } from "./safety";
@@ -338,18 +340,14 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
     (!only || only.has(container)) &&
     isOnScreen(body, margin) &&
     body.checkVisibility();
-  const content = adapter.findTargets(root);
-  const menus =
-    settings.kinds.menus && !only
-      ? findMenus(
-          adapter,
-          // A frame in a mailbox or beside a document holds the letter or the document.
-          [document.body, ...(overlay ? [] : (adapter.innerRoots?.() ?? []))],
-          content,
-          (el) => isOnScreen(el, margin),
-          growth(),
-        )
-      : [];
+  // A frame in a mailbox or beside a document holds the letter or the document.
+  const roots = [document.body, ...(overlay ? [] : (adapter.innerRoots?.() ?? []))];
+  const regionOf = findRegions(adapter, roots);
+  const content = adapter
+    .findTargets(root)
+    .filter(({ body }) => !adapter.rulesEndAtAccount || regionOf(body) !== "text")
+    .map((target): Target => (adapter.watchesValues ? { ...target, region: regionOf(target.body) ?? "shop" } : target));
+  const menus = only ? [] : findMenus(adapter, roots, content, (el) => isOnScreen(el, margin), growth(), regionOf);
   const stale = [...outermost(content.filter(isNear)), ...outermost(menus.filter(isNear))].filter(({ kind, container, body }) => {
     const existing = replacements.get(container);
     // Never a block the user is still typing.
@@ -402,18 +400,17 @@ function replace(target: Target, insist: boolean): Replacement | null {
   replacements.get(container)?.revert();
   // Forgotten rather than kept, so text that was an editor is picked up afterwards.
   replacements.delete(container);
-  releaseLabels(target);
+  releaseOverlaps(target);
   // A stale entry means the post was expanded or React re-rendered it, so the
   // replacement is rebuilt against the current text nodes. Cached segments make
   // this free for the part that was already translated.
   const replacement =
     adapter.display === "overlay" && target.kind !== "menu"
-      ? createOverlayReplacement(target.body, target)
+      ? createOverlayReplacement(target.body, { ...target, ...valueOptions(target) })
       : createReplacement(container, target.body, {
         toggle: target.toggleable === true,
         menu: target.kind === "menu",
-        ...(adapter.verbatim ? { verbatim: adapter.verbatim() } : {}),
-        ...(adapter.isPersonal ? { isPersonal: adapter.isPersonal } : {}),
+        ...valueOptions(target),
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
         ...(target.ignore ? { ignore: target.ignore } : {}),
@@ -426,13 +423,24 @@ function replace(target: Target, insist: boolean): Replacement | null {
   return replacement;
 }
 
-/** A label's element changes when the site puts a badge in it. The one it had goes back first. */
-function releaseLabels({ body, ignore }: Target): void {
-  for (const [ref, kind] of live) {
-    const label = kind === "menu" ? ref.deref() : undefined;
-    if (!label || label.body === body) continue;
-    const shared = body.contains(label.body) ? !ignore || !label.body.closest(ignore) : label.body.contains(body);
-    if (!shared) continue;
+/** What must stay as it is in a target: a site's own names, and personal values where they may stand. */
+function valueOptions({ region }: Target): { verbatim: RegExp[]; isPersonal?: (node: Text) => boolean } {
+  const own = adapter.verbatim ? [adapter.verbatim()] : [];
+  if (!region) return { verbatim: own };
+  const strict = region !== "shop";
+  // A person's page is titled with their name.
+  const profile = strict && isProfilePage(adapter) ? document.title : undefined;
+  return { verbatim: [...own, ...valuePatterns(strict, profile)], isPersonal: (node) => isPersonal(node, strict, profile) };
+}
+
+/**
+ * A text can come under another element, as when a badge is put in a label or the app moves to a
+ * page with other rules. Its translation goes back first, or it would be taken for the original.
+ */
+function releaseOverlaps({ body, ignore }: Target): void {
+  for (const ref of live.keys()) {
+    const label = ref.deref();
+    if (!label?.covers?.(body, ignore)) continue;
     label.revert();
     live.delete(ref);
     replacements.delete(label.body);
