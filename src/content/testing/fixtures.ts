@@ -442,8 +442,8 @@ export const FIXTURES: Fixture[] = [
     html: `<ul class="site-nav-bd-l"><li id="J_SiteNavLogin" class="site-nav-menu site-nav-login"><div class="site-nav-sign"><a class="h">测试买家甲</a></div></li><li class="site-nav-menu"><div class="site-nav-menu-hd"><a><span>帮助中心</span></a></div></li>
         <li id="J_MiniCart" class="site-nav-menu site-nav-cart"><div class="site-nav-menu-hd"><a><span>购物车</span></a></div><div class="site-nav-menu-bd"><a>篮子里的示例商品</a></div></li></ul>
       <div class="info-wrapper double-line"><div class="info-wrapper-title"><span class="info-wrapper-title-text">示例毛线帽子冬季保暖款</span></div></div><div class="price-wrapper"><span class="price-unit">¥</span><span class="price-value">45</span></div>
-      <a class="home-ad-banner-item"><div class="home-ad-banner-item-title-top">示例补贴活动</div></a><div class="member-bd"><a class="member-nickurl"><strong>测试买家甲</strong></a><a class="member-delivery"><strong>2</strong>待收货物品</a></div>`,
-    sent: ["示例毛线帽子冬季保暖款", "示例补贴活动", "帮助中心", "购物车"],
+      <a class="home-ad-banner-item"><div class="home-ad-banner-item-title-top">示例补贴活动</div></a><div class="member-bd"><a class="member-nickurl"><strong>测试买家甲</strong></a><a class="member-delivery"><strong>2</strong>待收货</a></div>`,
+    sent: ["示例毛线帽子冬季保暖款", "示例补贴活动", "帮助中心", "购物车", "篮子里的示例商品", "待收货"],
   },
   {
     id: "taobao",
@@ -458,7 +458,7 @@ export const FIXTURES: Fixture[] = [
     evidence: "seen",
     html: `<ul class="fl"><li id="ttbar-login-2024" class="shortcut_btn login"><a class="nickname">测试买家乙</a></li><li id="ttbar-mycity-2024"><a class="ui-areamini-text" role="button">示例城市</a></li></ul><ul class="fr"><li class="shortcut_btn"><div class="dt"><a>企业采购</a></div></li></ul>
       <div class="recommend_list"><div class="center clr"><div class="item"><div class="item_title">示例吸尘器家用多功能款</div><div class="price"><span class="symbol">￥</span>999.<span class="price_remaining">00</span></div></div></div></div><div id="settleup" class="dropdown"><a>篮子里的示例商品</a></div>`,
-    sent: ["示例吸尘器家用多功能款", "企业采购"],
+    sent: ["示例吸尘器家用多功能款", "企业采购", "篮子里的示例商品"],
   },
   {
     id: "jd",

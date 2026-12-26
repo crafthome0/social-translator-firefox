@@ -1,14 +1,7 @@
 import { GITHUB } from "./github";
+import { SHOP } from "./shops";
 import { defineSite } from "./site";
 import type { PlatformAdapter } from "./types";
-
-/**
- * Shops keep logging in, the cart, orders, addresses and payment on hosts and paths of their
- * own. Those are told by their words, and the title catches a host not known here.
- */
-const SHOP_PRIVATE_PAGES =
-  /^[^/]*(?:login|passport|cart|buy|trade|order|refund|address|pay|cash|member|account|secur|safe|seller|wuliu|logistic|favorite|coupon|wallet|invoice|ivc|chat|msg|message)[^/]*\/|^(?:i|t|im|my\w*|home|details?|reg|qn|jr)\.(?:taobao|jd)\.com|\/(?:im|cart|login|orders?|trade|buy|pay\w*|checkout|address|member|account|settings)(?:[/._-]|$)/i;
-const SHOP_PRIVATE_TITLES = /登录|登錄|注册|购物车|購物車|订单|訂單|收货地址|结算|收银台|支付|付款|我的(?:淘宝|京东)|账[号户]|已买到/;
 
 /**
  * Sites that need no code of their own.
@@ -358,7 +351,8 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   }),
   defineSite({
     id: "taobao",
-    hosts: [".taobao.com"],
+    // Alipay takes the payment for an order.
+    hosts: [".taobao.com", "cashier.alipay.com", "excashier.alipay.com"],
     rules: [
       // Seen: goods on the front page.
       { kind: "post", selector: ".info-wrapper-title, .business-entry-live-card-inner-title" },
@@ -366,11 +360,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: '[class*="mainTitle--"], [class*="Title--title--"], [class*="ItemTitle--"], [class*="Comments--"] [class*="content--"]' },
       { kind: "name", selector: '[class*="shopName" i]' },
     ],
-    // The user's name and orders, and what is in the cart.
-    ignore: ".site-nav-login, .member-bd, .member-login, .J_UserMemberWrap, .site-nav-cart .site-nav-menu-bd",
-    privateLists: ".site-nav-login, .member-bd, .member-login, .J_UserMemberWrap, .site-nav-cart .site-nav-menu-bd",
-    privatePages: SHOP_PRIVATE_PAGES,
-    privateTitles: SHOP_PRIVATE_TITLES,
+    ...SHOP,
   }),
   defineSite({
     id: "jd",
@@ -382,11 +372,9 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: ".sku-name, .gl-item .p-name em, .comment-con" },
       { kind: "name", selector: '[class*="shopName" i]' },
     ],
-    // The user's name and city, and what is in the cart.
-    ignore: '[id^="ttbar-login"], [id^="ttbar-mycity"], [id^="areamini"], #settleup, .user_info',
-    privateLists: '[id^="ttbar-login"], [id^="ttbar-mycity"], [id^="areamini"], #settleup, .user_info',
-    privatePages: SHOP_PRIVATE_PAGES,
-    privateTitles: SHOP_PRIVATE_TITLES,
+    // The reader's own city.
+    privateLists: '[id^="ttbar-mycity"], [id^="areamini"]',
+    ...SHOP,
   }),
   defineSite({ id: "github", hosts: ["github.com"], ...GITHUB }),
 ];

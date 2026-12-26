@@ -1,4 +1,4 @@
-import type { PlatformAdapter, Target } from "./platforms/types";
+import { CONTROL, type PlatformAdapter, type Target } from "./platforms/types";
 import { isPrivateDialog, isPrivatePath, isPrivateScreen } from "./safety";
 
 /**
@@ -12,8 +12,6 @@ import { isPrivateDialog, isPrivatePath, isPrivateScreen } from "./safety";
 const byClass = (words: readonly string[]): string =>
   words.map((word) => `[class*="${word}" i]:not([class*="table" i])`).join(", ");
 
-/** A single control. One holding much text is a card that can be pressed, not a label. */
-const CONTROL = 'button, [role="button"], [role="tab"], [role^="menuitem"], summary';
 /** What a press is aimed at. */
 export const PRESSABLE = `a, ${CONTROL}`;
 const BAR = 'nav, [role="navigation"], [role="menu"], [role="menubar"], [role="tablist"], [role="toolbar"], footer';
@@ -53,7 +51,7 @@ export function findMenus(
   isNear: (el: HTMLElement) => boolean,
   grown: ReadonlyMap<Node, number>,
 ): Target[] {
-  if (isPrivatePath(new URL(location.href).pathname)) return [];
+  if (!adapter.isPersonal && isPrivatePath(new URL(location.href).pathname)) return [];
   // Where a sidebar can hold private conversations or documents, its class name is not enough.
   const selector = adapter.privateSidebar ? `${CONTROL}, ${BAR}` : `${CONTROL}, ${BAR}, ${NAMED}`;
   const claimed = new Map(content.map((target) => [target.body as Node, target]));
@@ -62,7 +60,10 @@ export function findMenus(
   const mains = roots.flatMap((root) => [...root.querySelectorAll<HTMLElement>('main, [role="main"]')]);
   for (const el of mains) if (el.localName === "main") hold(el, holding);
   const screens = (mains.length > 0 ? mains : [document.body]).filter(isPrivateScreen);
+  // Where a site tells personal texts one by one, each is left out when its label is read.
   const isPrivate = (owner: HTMLElement): boolean =>
+    adapter.isPersonal ? adapter.isPrivate?.(owner) === true : isPrivateHere(owner);
+  const isPrivateHere = (owner: HTMLElement): boolean =>
     owner.closest(PRIVATE) !== null ||
     isPerson(owner) ||
     leadsToPrivate(owner.closest("a"), adapter) ||

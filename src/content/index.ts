@@ -257,7 +257,7 @@ const editingObserver = new MutationObserver((records) => {
 const PRESSES = ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend", "click", "keydown", "keyup"];
 
 function watchPresses(view: EventTarget): void {
-  for (const type of PRESSES) view.addEventListener(type, lendLabels, { capture: true, passive: true });
+  for (const type of adapter.quoteControls === "*" ? [...PRESSES, "submit"] : PRESSES) view.addEventListener(type, lendLabels, { capture: true, passive: true });
 }
 
 /** A page may tell its tabs apart by their words, so a press finds the ones it wrote. */
@@ -413,6 +413,7 @@ function replace(target: Target, insist: boolean): Replacement | null {
         toggle: target.toggleable === true,
         menu: target.kind === "menu",
         ...(adapter.verbatim ? { verbatim: adapter.verbatim } : {}),
+        ...(adapter.isPersonal ? { isPersonal: adapter.isPersonal } : {}),
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
         ...(target.ignore ? { ignore: target.ignore } : {}),

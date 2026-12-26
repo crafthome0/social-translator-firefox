@@ -117,6 +117,14 @@ const STYLES = `
 }
 `;
 
+/** What our translations stand for, so a label is still known by the site's own word. */
+const written = new WeakMap<Text, { original: string; shown: string }>();
+
+export function originalOf(node: Text): string {
+  const text = written.get(node);
+  return text?.shown === node.data ? text.original : node.data;
+}
+
 export interface Replacement {
   /** Translatable fragments in document order; may be empty. */
   readonly segments: readonly string[];
@@ -262,7 +270,7 @@ interface GroupMember {
 export function createReplacement(
   container: HTMLElement,
   body: HTMLElement,
-  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; menu?: boolean; verbatim?: RegExp } = {},
+  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; menu?: boolean; verbatim?: RegExp; isPersonal?: (node: Text) => boolean } = {},
 ): Replacement {
   const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
@@ -275,6 +283,7 @@ export function createReplacement(
       // Only over the text that was translated, never over what the site wrote since.
       if (isEditable(node) || node.data !== originals[index]) return;
       node.data = values[index] ?? node.data;
+      written.set(node, { original: originals[index]!, shown: node.data });
     });
   };
 
@@ -482,6 +491,8 @@ export interface CaptureOptions {
   menu?: boolean;
   /** Words with this shape are not sent, and stay in their place. */
   verbatim?: RegExp;
+  /** Texts about a person, which are neither sent nor changed. */
+  isPersonal?: (node: Text) => boolean;
 }
 
 export interface Capture {
@@ -689,12 +700,13 @@ function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions
       // WeChat renders every plain chat message as a <pre>.
       if (!translateCode && parent.closest("code, pre:not(.js_message_plain)")) return NodeFilter.FILTER_REJECT;
       if (options.menu && ((parent.closest(SHORTCUT_SELECTOR) && LATIN_ONLY.test(text)) || isIcon(text, parent))) return NodeFilter.FILTER_REJECT;
-      if (isLabel) return NodeFilter.FILTER_ACCEPT;
+      if (isLabel) return options.isPersonal?.(node as Text) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
       // Identifiers stay verbatim whether or not they sit inside an anchor.
       if ([IDENTIFIER, SLUG, BARE_TOKEN, NO_LETTERS, ACCOUNT_ID].some((shape) => shape.test(text))) {
         return NodeFilter.FILTER_REJECT;
       }
       if (!translateHashtags && HASHTAG.test(text)) return NodeFilter.FILTER_REJECT;
+      if (options.isPersonal?.(node as Text)) return NodeFilter.FILTER_REJECT;
       if (isLinkFragment(text, parent)) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },

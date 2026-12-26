@@ -3,6 +3,9 @@ import type { SiteId } from "../../lib/sites";
 /** Marker attribute set on every element this extension has processed. */
 export const PROCESSED_ATTR = "data-social-translator";
 
+/** A single control. One holding much text is a card that can be pressed, not a label. */
+export const CONTROL = 'button, [role="button"], [role="tab"], [role^="menuitem"], summary';
+
 /** What kind of content a target holds, for skip rules and log output. */
 export type TargetKind = "post" | "bio" | "name" | "channel" | "hashtag" | "menu";
 
@@ -62,7 +65,9 @@ export interface PlatformAdapter {
   isPrivate?(el: HTMLElement): boolean;
   /** Words with this shape stay as they are, and are not sent. Global. */
   readonly verbatim?: RegExp;
-  /** Controls that copy a post's words into what the user is writing. */
+  /** Whether a text is about a person, on a site whose screens about the user are translated. Replaces the general rules for those. */
+  isPersonal?(node: Text): boolean;
+  /** Controls that make the page read its own texts, for a quote or an order. `*` counts sending a form as well. */
   readonly quoteControls?: string;
   /** Whether a link leads to a person, where the site's addresses do not say so by themselves. */
   isProfileLink?(link: HTMLElement, path: string): boolean;

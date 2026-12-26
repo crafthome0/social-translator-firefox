@@ -30,15 +30,15 @@ export interface SiteSpec {
   sections?: readonly string[];
   /** Tested on host and path: pages about the user's account or orders, where nothing is read at all. */
   privatePages?: RegExp;
-  /** The same by the page's title, for hosts too many to know. */
-  privateTitles?: RegExp;
+  isPersonal?: PlatformAdapter["isPersonal"];
+  /** Texts that no selector can name. */
+  findMore?: (root: ParentNode) => Pick<Target, "kind" | "body">[];
   isProfileLink?: PlatformAdapter["isProfileLink"];
   verbatim?: RegExp;
   quoteControls?: string;
 }
 
 export function defineSite(spec: SiteSpec): PlatformAdapter {
-  const isPrivateTitle = (): boolean => spec.privateTitles?.test(document.title) === true;
   return {
     id: spec.id,
     ...(spec.display ? { display: spec.display } : {}),
@@ -46,9 +46,9 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     ...(spec.privateSidebar ? { privateSidebar: true } : {}),
     ...(spec.isProfileLink ? { isProfileLink: spec.isProfileLink } : {}),
     ...(spec.verbatim ? { verbatim: spec.verbatim } : {}),
+    ...(spec.isPersonal ? { isPersonal: spec.isPersonal } : {}),
     ...(spec.quoteControls ? { quoteControls: spec.quoteControls } : {}),
     isPrivate: (el) =>
-      isPrivateTitle() ||
       (!!spec.privateLists && el.closest(spec.privateLists) !== null) || (spec.readEditable === true && isDocumentName(el)),
     ...(spec.sections ? { isProfileLink: (_link, path) => isHandle(path, spec.sections!) } : {}),
 
@@ -62,7 +62,6 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
 
     findTargets(root) {
       const targets: Target[] = [];
-      if (isPrivateTitle()) return targets;
       const scopes: ParentNode[] = [root, ...innerRoots(document, spec.shadowHosts)];
       for (const { kind, selector, paragraphs } of spec.rules) {
         for (const scope of scopes) {
@@ -82,6 +81,9 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
             });
           }
         }
+      }
+      for (const { kind, body } of spec.findMore ? scopes.flatMap(spec.findMore) : []) {
+        targets.push({ kind, container: body, body, toggleable: false });
       }
       return targets;
     },

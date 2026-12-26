@@ -66,20 +66,16 @@ describe("GitHub", () => {
   });
 });
 
-describe("private screens of the new sites are not read at all", () => {
+describe("private screens of GitHub, vc.ru and Dzen are not read at all", () => {
   const at = (url: string) => SITE_ADAPTERS.filter((site) => site.matches(new URL(url))).map((site) => site.id);
 
   test("by address", () => {
     for (const url of [
-      "https://login.taobao.com/member/login.jhtml", "https://cart.taobao.com/cart.htm", "https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm", "https://buy.taobao.com/auction/buy_now.jhtml",
-      "https://member1.taobao.com/member/fresh/deliver_address.htm", "https://i.taobao.com/my_itaobao", "https://refund2.taobao.com/x", "https://www.taobao.com/cart/list", "https://market.m.taobao.com/app/im/chat/index.html",
-      "https://passport.jd.com/new/login.aspx", "https://cart.jd.com/cart_index", "https://trade.jd.com/shopping/order/getOrderInfo.action", "https://order.jd.com/center/list.action", "https://details.jd.com/normal/item.action",
-      "https://easybuy.jd.com/address/getEasyBuyList.action", "https://home.jd.com/", "https://pcashier.jd.com/cashier/index.action", "https://chat.jd.com/index.action", "https://myivc.jd.com/x",
       "https://github.com/settings/profile", "https://github.com/login", "https://github.com/account/billing", "https://github.com/example-user/demo-tool/settings/access", "https://github.com/organizations/example/settings/profile",
       "https://vc.ru/settings", "https://dzen.ru/profile/settings",
     ]) expect([url, at(url)]).toEqual([url, []]);
     for (const [url, id] of [
-      ["https://s.taobao.com/search?q=x", "taobao"], ["https://shop100.taobao.com/", "taobao"], ["https://world.taobao.com/", "taobao"], ["https://search.jd.com/Search?keyword=x", "jd"], ["https://help.jd.com/user/issue.html", "jd"],
+      ["https://s.taobao.com/search?q=x", "taobao"], ["https://shop100.taobao.com/", "taobao"], ["https://cart.taobao.com/cart.htm", "taobao"], ["https://excashier.alipay.com/x", "taobao"], ["https://order.jd.com/center/list.action", "jd"], ["https://world.taobao.com/", "taobao"], ["https://search.jd.com/Search?keyword=x", "jd"], ["https://help.jd.com/user/issue.html", "jd"],
       ["https://github.com/example-user/order-tool", "github"], ["https://www.dzen.ru/", "dzen"],
     ] as const) expect([url, at(url)]).toEqual([url, [id]]);
   });
@@ -89,12 +85,9 @@ describe("private screens of the new sites are not read at all", () => {
     expect(await page.sent()).toEqual(["交易条款示例"]);
   });
 
-  test("and by title, where the address does not say it", async () => {
-    for (const [url, title] of [["https://sub.taobao.com/x", "淘宝网 - 我的购物车"], ["https://sub.jd.com/x", "我的订单-京东"]]) {
-      page = await openPage(url!, "");
-      await page.run(`(async () => { document.title = ${JSON.stringify(title)}; document.body.innerHTML = '<div class="item_title info-wrapper-title">示例商品名称</div><nav><a>示例菜单</a></nav>'; ${SETTLE} })()`);
-      expect(await page.sent()).toEqual([]);
-      page.close();
-    }
+  test("a shop's screen is known by its title, where the address does not say it", async () => {
+    page = await openPage("https://sub.taobao.com/x", "");
+    await page.run(`(async () => { document.title = "淘宝网 - 我的购物车"; document.body.innerHTML = '<p>示例说明文字</p><p>张三丰</p>'; ${SETTLE} })()`);
+    expect(await page.sent()).toEqual(["示例说明文字"]);
   });
 });
