@@ -412,7 +412,7 @@ function replace(target: Target, insist: boolean): Replacement | null {
       : createReplacement(container, target.body, {
         toggle: target.toggleable === true,
         menu: target.kind === "menu",
-        ...(adapter.verbatim ? { verbatim: adapter.verbatim } : {}),
+        ...(adapter.verbatim ? { verbatim: adapter.verbatim() } : {}),
         ...(adapter.isPersonal ? { isPersonal: adapter.isPersonal } : {}),
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),

@@ -71,6 +71,26 @@ describe("shop screens about the user are translated, except what identifies a p
     expect(await page.sent()).toEqual(["登录页面，改进建议"]);
   });
 
+  test("Alipay: amounts, cards, accounts and the payee stay, the words around them do not", async () => {
+    page = await openPage(
+      "https://excashier.alipay.com/standard/auth.htm",
+      `<div><p>本次共支付45.00元，其中运费10元，请核对后再付款。</p><p>¥1,280.50</p></div><section><div>招商银行 储蓄卡（1234）</div><div>付款账户尾号5678，单笔限额5,000.00元</div></section>
+        <section><div>支付宝账户：tester@example.com</div><div>付款给 示例商家李某</div><div>收款人：李小明</div><div>交易号：2026010222001000000000000001</div></section>
+        <section><h4>输入6位数字支付密码</h4><input type="password" name="pw" value="123456"><input autocomplete="one-time-code" value="654321"></section><section><div class="logon-id">小明的昵称</div></section>`,
+    );
+    const sent = await page.sent();
+    expect(sent.filter((each) => /45|1,280|5,000|10元|1234|5678|tester|示例商家|李小明|2026|小明/.test(each))).toEqual([]);
+    expect(all(sent)).toEqual(all(["本次共支付", "，其中运费", "，请核对后再付款。", "招商银行 储蓄卡", "付款账户尾号", "，单笔限额", "支付宝账户：", "付款给", "收款人：", "交易号：", "输入6位数字支付密码"]));
+    expect(await text("p")).toBe("번역:本次共支付45.00元번역:，其中运费10元번역:，请核对后再付款。");
+    expect(await page.run<string[]>(`[...document.querySelectorAll("input")].map((el) => el.value)`)).toEqual(["123456", "654321"]);
+  });
+
+  test("Alipay's payment hosts, which come with a number, and none of its others", () => {
+    const at = (host: string) => SITE_ADAPTERS.filter((site) => site.matches(new URL(`https://${host}/standard/x.htm`))).map((site) => site.id);
+    for (const host of ["cashier.alipay.com", "excashier.alipay.com", "cashierea179.alipay.com", "cashieret2.alipay.com", "cashiersa127.alipay.com"]) expect([host, at(host)]).toEqual([host, ["taobao"]]);
+    for (const host of ["www.alipay.com", "my.alipay.com", "auth.alipay.com", "consumeprod.alipay.com", "cashier.alipay.com.example.com", "cashierea179.alipay.com.example.com", "xcashierea179.alipay.com"]) expect([host, at(host)]).toEqual([host, []]);
+  });
+
   test("a chat with a shop, and a seller's own office, stay closed", () => {
     for (const url of ["https://chat.jd.com/index.action", "https://market.m.taobao.com/app/im/chat/index.html", "https://myseller.taobao.com/home.htm", "https://qn.taobao.com/"])
       expect(SITE_ADAPTERS.some((site) => site.matches(new URL(url)))).toBe(false);
@@ -86,6 +106,14 @@ describe("names that only look like the shop's words, and the other way round", 
 });
 
 describe("ordering and paying work on the page's own words", () => {
+  test("Alipay's button and form as well", async () => {
+    page = await openPage("https://cashierea100.alipay.com/standard/lightpay/lightPayCashier.htm", `<div id="sum">应付金额：<b>45.00</b>元</div><form id="form"><input name="amount" value="45.00"><input type="password" name="pw" value="123456"><button id="go" name="act" value="pay"><i></i><span>确认付款</span></button></form>`);
+    expect(await text("#go")).toBe("번역:确认付款");
+    expect(await page.run<string>(`(() => { let out; go.addEventListener("click", () => (out = go.textContent + sum.textContent)); form.addEventListener("submit", (event) => { event.preventDefault(); out += JSON.stringify([...new FormData(form, event.submitter)]); }); go.firstChild.click(); form.requestSubmit(go); return out; })()`)).toBe(
+      `确认付款应付金额：45.00元${JSON.stringify([["amount", "45.00"], ["pw", "123456"], ["act", "pay"]])}`,
+    );
+  });
+
   const html = `<div id="goods">示例水杯大容量带盖款</div><form id="form"><input name="note" value="请放门口"><input type="hidden" name="token" value="提交订单"><select name="time"><option>工作日送货</option></select>
       <button id="go" name="act"><i id="icon"></i><div><span>提交订单</span></div></button></form><a id="pay" class="btn">确认付款</a><div id="buy" class="btn-buy"><em>立即购买</em></div>`;
 

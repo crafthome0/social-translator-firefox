@@ -453,6 +453,22 @@ export const FIXTURES: Fixture[] = [
     sent: ["示例水杯大容量款", "杯子很好用的示例评价"],
   },
   {
+    id: "taobao",
+    url: "https://cashier.alipay.com/index.htm",
+    evidence: "seen",
+    html: `<ul class="topbar"><li>您好，欢迎使用支付宝付款！</li><li><a href="#">常见问题</a></li></ul><div class="header"><span class="logo-title">我的收银台</span></div>
+      <div class="ui-tipbox"><h3 class="ui-tipbox-title">抱歉！示例页面找不到了</h3><p class="ui-tipbox-explain">示例说明：链接可能已过期。</p><p><a class="vertical-bar" href="#">返回支付宝首页</a></p></div>`,
+    sent: ["您好，欢迎使用支付宝付款！", "我的收银台", "抱歉！示例页面找不到了", "示例说明：链接可能已过期。", "常见问题", "返回支付宝首页"],
+  },
+  {
+    id: "taobao",
+    url: "https://cashierea100.alipay.com/standard/lightpay/lightPayCashier.htm",
+    evidence: "guess",
+    html: `<div class="order"><p class="order-title">订单名称：示例水杯大容量带盖款</p><div class="amount">应付金额：<strong>45.00</strong> 元</div></div><div class="payer-name">测试人甲</div>
+      <form><label>支付口令</label><input type="password" value="密码内容"><button type="submit"><span>确认付款</span></button></form>`,
+    sent: ["订单名称：示例水杯大容量带盖款", "应付金额：", "支付口令", "确认付款"],
+  },
+  {
     id: "jd",
     url: "https://global.jd.com/",
     evidence: "seen",

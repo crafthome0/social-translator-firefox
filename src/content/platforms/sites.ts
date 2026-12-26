@@ -351,8 +351,10 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   }),
   defineSite({
     id: "taobao",
-    // Alipay takes the payment for an order.
+    // Alipay takes the payment for an order. Seen: `cashier` hands it on to a host such as `cashierea179`,
+    // another one from one time to the next, while `excashier` keeps it.
     hosts: [".taobao.com", "cashier.alipay.com", "excashier.alipay.com"],
+    numberedHosts: /^cashier[a-z]{2,3}\d{1,4}\.alipay\.com$/,
     rules: [
       // Seen: goods on the front page.
       { kind: "post", selector: ".info-wrapper-title, .business-entry-live-card-inner-title" },

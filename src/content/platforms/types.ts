@@ -64,7 +64,7 @@ export interface PlatformAdapter {
   /** Parts of the site that describe the user or hold a document, where not even labels are read. */
   isPrivate?(el: HTMLElement): boolean;
   /** Words with this shape stay as they are, and are not sent. Global. */
-  readonly verbatim?: RegExp;
+  verbatim?(): RegExp;
   /** Whether a text is about a person, on a site whose screens about the user are translated. Replaces the general rules for those. */
   isPersonal?(node: Text): boolean;
   /** Controls that make the page read its own texts, for a quote or an order. `*` counts sending a form as well. */

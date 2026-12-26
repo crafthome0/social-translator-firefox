@@ -3,7 +3,7 @@ import type { SiteSpec } from "./site";
 import { CONTROL, type Target } from "./types";
 
 /**
- * Taobao and JD, whose screens for logging in, the cart, orders, addresses and paying are
+ * Taobao with Alipay, and JD, whose screens for logging in, the cart, orders, addresses and paying are
  * translated like the rest, except for what identifies a person.
  *
  * Nearly all of those screens need an account, so their markup is not known. Personal values
@@ -46,10 +46,10 @@ function isWording(text: string): boolean {
 // --- What identifies a person ---
 
 const LABEL =
-  "收货人(?:姓名)?|收件人(?:姓名)?|寄件人|联系人|持卡人|购买人|买家(?:昵称|姓名)?|付款方|收款方|对方(?:账[号户])?|(?:真实)?姓名|昵称|会员名|用户名|登录名|(?:淘宝|京东|支付宝|会员|登录|付款|收款)?[账帐][号户]名?|" +
+  "收货人(?:姓名)?|收件人(?:姓名)?|寄件人|联系人|持卡人|购买人|买家(?:昵称|姓名)?|[付收]款[方人]|对方(?:账[号户])?|(?:真实)?姓名|昵称|会员名|用户名|登录名|(?:淘宝|京东|支付宝|会员|登录|付款|收款)?[账帐][号户]名?|" +
   "(?:收货|收件|配送|详细|送货)?地址|所在地区|邮政编码|邮编|(?:联系)?(?:电话|方式)|手机(?:号码?)?|(?:电子)?邮箱|(?:银行)?卡号|(?:身份证|证件)(?:号码?)?|(?:订单|交易|运单|快递单|物流单|流水|支付单)(?:编?号)|发票抬头|税号";
 /** The ones that need no colon, because they are used for nothing else. */
-const CERTAIN_LABEL = "收货人|收件人|联系人|持卡人|真实姓名|寄送至|送至|配送至|寄往|订单号|订单编号|运单号|卡号";
+const CERTAIN_LABEL = "收货人|收件人|联系人|持卡人|真实姓名|寄送至|送至|配送至|寄往|付款给|转账给|收款人|订单号|订单编号|运单号|卡号";
 const STARTS_WITH_LABEL = new RegExp(String.raw`^[*\s]*(?:(?:${LABEL})\s*[:：]|(?:${CERTAIN_LABEL})\s)`);
 const IS_LABEL = new RegExp(String.raw`(?:^[*\s]*(?:${LABEL})[\s*]*|(?:${LABEL})\s*[:：]\s*)$`);
 
@@ -61,29 +61,32 @@ const MASKED =
 const SOMEBODY = new RegExp(`${ADDRESS}|${MOBILE}|\\d{3}\\*{3,}\\d{2,}`, "u");
 
 /** Personal values inside a line that says more than that. */
-const PERSONAL_TEXT = new RegExp(
-  [
-    // What follows a label, up to the next one.
-    String.raw`(?<=(?:${LABEL})\s*[:：]\s*)[^\s:：](?:(?!\s+\S{1,8}[:：]).)*`,
-    String.raw`(?<=(?:^|[\s,，;；])(?:${CERTAIN_LABEL})\s+)(?!${BY_LENGTH.join("|")})\S.*`,
-    // Who is being greeted.
-    String.raw`(?<=(?:您好|你好|尊敬的|欢迎回来|Hi|HI)\s*[,，~～!！]?\s*)(?!${BY_LENGTH.join("|")}|顾客|客户)[\p{L}\d_*-]+`,
-    // A line that is an address, or hardly more than a name with a number.
-    String.raw`^(?!\s*(?:${LABEL}|${CERTAIN_LABEL})[\s:：]).*${ADDRESS}.*$`,
-    String.raw`^(?!\s*(?:${LABEL}|${CERTAIN_LABEL}))\P{L}*\p{L}{1,4}\P{L}*(?:${MOBILE}|\d{3}\*{3,}\d{2,})\P{L}*$`,
-    MASKED,
-    MOBILE,
-    // Numbers of orders, parcels, cards and papers.
-    String.raw`(?<![\d.])\d{8,}[Xx]?(?![\d.])`,
-    String.raw`(?<!\w)(?=[A-Z]*\d)[A-Z\d]{10,}(?!\w)`,
-    String.raw`(?<!\d)\d{4}(?: \d{4}){2,}(?: \d{1,4})?(?!\d)`,
-  ].join("|"),
-  "gu",
-);
+const PERSONAL_PATTERNS = [
+  // What follows a label, up to the next one.
+  String.raw`(?<=(?:${LABEL})\s*[:：]\s*)[^\s:：](?:(?!\s+\S{1,8}[:：]).)*`,
+  String.raw`(?<=(?:^|[\s,，;；])(?:${CERTAIN_LABEL})\s+)(?!${BY_LENGTH.join("|")})\S.*`,
+  // Who is being greeted.
+  String.raw`(?<=(?:您好|你好|尊敬的|欢迎回来|Hi|HI)\s*[,，~～!！]?\s*)(?!${BY_LENGTH.join("|")}|顾客|客户)[\p{L}\d_*-]+`,
+  // A line that is an address, or hardly more than a name with a number.
+  String.raw`^(?!\s*(?:${LABEL}|${CERTAIN_LABEL})[\s:：]).*${ADDRESS}.*$`,
+  String.raw`^(?!\s*(?:${LABEL}|${CERTAIN_LABEL}))\P{L}*\p{L}{1,4}\P{L}*(?:${MOBILE}|\d{3}\*{3,}\d{2,})\P{L}*$`,
+  MASKED,
+  MOBILE,
+  // Numbers of orders, parcels, cards and papers.
+  String.raw`(?<![\d.])\d{8,}[Xx]?(?![\d.])`,
+  String.raw`(?<!\w)(?=[A-Z]*\d)[A-Z\d]{10,}(?!\w)`,
+  String.raw`(?<!\d)\d{4}(?: \d{4}){2,}(?: \d{1,4})?(?!\d)`,
+  // The last digits of a card.
+  String.raw`(?<=尾号\s*)\d{3,4}|(?<=[(（]\s*)\d{4}(?=\s*[)）])`,
+];
+/** An amount to pay must read exactly as the shop wrote it. Elsewhere a price belongs to its sentence. */
+const AMOUNT = String.raw`[¥￥$]\s*-?\d[\d,]*(?:\.\d+)?|-?\d[\d,]*(?:\.\d+)?\s*[元圆]|(?<![\d.])\d[\d,]*\.\d{2}(?![\d.])|^\s*[元圆]\s*$`;
+const PERSONAL_TEXT = new RegExp(PERSONAL_PATTERNS.join("|"), "gu");
+const PERSONAL_TEXT_OR_AMOUNT = new RegExp([...PERSONAL_PATTERNS, AMOUNT].join("|"), "gu");
 
 /** Boxes for the person's name, address or numbers. Only the shop's own wording in them is read. */
 const PERSONAL_BOX = [
-  ..."nick username user-name user_name receiver consignee recipient address addr- idcard card-no cardno card_no order-id orderid order-no orderno"
+  ..."nick username user-name user_name receiver consignee recipient address addr- idcard card-no cardno card_no order-id orderid order-no orderno payer realname logon-id logonid account-name accountname"
     .split(" ")
     .map((word) => `[class*="${word}" i]`),
   '.site-nav-login, .member-bd, .J_UserMemberWrap, .user_info, [id^="ttbar-login"]',
@@ -174,7 +177,7 @@ function findScreenText(root: ParentNode): Pick<Target, "kind" | "body">[] {
 export const SHOP = {
   privatePages: CLOSED,
   isPersonal,
-  verbatim: PERSONAL_TEXT,
+  verbatim: () => (isScreen() ? PERSONAL_TEXT_OR_AMOUNT : PERSONAL_TEXT),
   findMore: findScreenText,
   // What is ordered or paid may be read off the page by any control or by sending the form.
   quoteControls: "*",

@@ -13,6 +13,8 @@ export interface SiteSpec {
   id: PlatformAdapter["id"];
   /** Exact hostnames; a leading dot also matches every subdomain. */
   hosts: readonly string[];
+  /** Hosts of the same service that differ in a number, which no list can name. */
+  numberedHosts?: RegExp;
   rules: readonly SiteRule[];
   /** Site chrome inside or around a target that must stay as it is. */
   ignore?: string;
@@ -34,7 +36,7 @@ export interface SiteSpec {
   /** Texts that no selector can name. */
   findMore?: (root: ParentNode) => Pick<Target, "kind" | "body">[];
   isProfileLink?: PlatformAdapter["isProfileLink"];
-  verbatim?: RegExp;
+  verbatim?: PlatformAdapter["verbatim"];
   quoteControls?: string;
 }
 
@@ -54,7 +56,8 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
 
     matches: ({ hostname, pathname }) =>
       !spec.privatePages?.test(hostname + pathname) &&
-      spec.hosts.some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)),
+      (spec.hosts.some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)) ||
+        spec.numberedHosts?.test(hostname) === true),
 
     observeRoot: () => document.body,
 

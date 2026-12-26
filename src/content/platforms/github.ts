@@ -65,7 +65,7 @@ export const GITHUB = {
   ignore: VERBATIM_ELEMENTS,
   privateLists: VERBATIM_ELEMENTS,
   post: ".markdown-body",
-  verbatim: VERBATIM_TEXT,
+  verbatim: () => VERBATIM_TEXT,
   isProfileLink: isNameLink,
   // "Quote reply" takes the words of the comment on screen.
   quoteControls: '.js-comment-quote-reply, [role="menuitem"]',
