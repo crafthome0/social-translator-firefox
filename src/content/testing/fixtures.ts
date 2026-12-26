@@ -386,4 +386,119 @@ export const FIXTURES: Fixture[] = [
       <div class="content-editable-leaf-rtl" contenteditable="false" data-content-editable-leaf="true">This page was written for <a href="/h">the people testing it</a></div></div></div></div>`,
     sent: ["This page was written for", "the people testing it"],
   },
+  {
+    id: "dzen",
+    url: "https://dzen.ru/",
+    evidence: "seen",
+    html: `<li class="dzen-layout--navigation-tab__tabContent-2d"><a href="/news"><span class="dzen-layout--navigation-tab__text-2g">Новости</span></a></li>
+      <div data-testid="weather-widget"><button data-testid="current-city">Выдуманный Город</button></div>
+      <li data-testid="news-item"><a class="dzen-desktop--card-top-avatar__rootElement-U"><p class="dzen-desktop--card-top-avatar__text-Pu">Вымышленная новость дня</p></a></li>
+      <article><a data-testid="author-block" class="dzen-desktop--card-header__titleAuthor-1O"><div class="dzen-desktop--card-header__title-1L">Тестовый канал</div></a><button data-testid="header-subscribe-btn">Подписаться</button>
+        <div data-testid="card-part-title"><h3 class="dzen-desktop--card-title__title-17">Заголовок выдуманной статьи</h3></div><p class="dzen-desktop--card-description__description-3b">Краткое описание выдуманной статьи</p></article>`,
+    sent: ["Вымышленная новость дня", "Заголовок выдуманной статьи", "Краткое описание выдуманной статьи", "Новости", "Подписаться"],
+  },
+  {
+    id: "dzen",
+    url: "https://dzen.ru/a/aaaaaaaaaaaaaaaa",
+    evidence: "seen",
+    html: `<div data-testid="article-item-content"><h1 class="content--article-header__title-3r" data-testid="article-title" itemprop="headline">Большой выдуманный заголовок</h1><a class="content--synced-content-header__channelNameBlock-2a"><span class="content--synced-content-header__channelName-1b">Тестовый канал</span></a>
+        <div class="content--rich-text__p-QV"><span class="content--rich-text__text-1W">Вступление к выдуманной статье</span></div>
+        <div data-testid="article-body"><p class="content--common-block__block-3U" data-testid="article-render__block"><span>Первый абзац, написанный для проверки.</span></p></div></div>
+      <div class="comments2--comments-drum__texts-3X"><span class="comments2--comments-drum__authorName-3_">Тестовый Читатель</span><span class="comments2--comments-drum__text-1b">Придуманный отзыв о статье</span></div>`,
+    sent: ["Большой выдуманный заголовок", "Вступление к выдуманной статье", "Первый абзац, написанный для проверки.", "Придуманный отзыв о статье"],
+  },
+  {
+    id: "dzen",
+    url: "https://dzen.ru/news/story/00000000-0000-0000-0000-000000000000",
+    evidence: "seen",
+    html: `<h1 data-testid="story-title"><a class="news-site--link__link-3I">Выдуманный сюжет новостей</a></h1><span class="news-site--StoryHeadWithMedia-desktop__authorName-1c">Тестовое агентство</span>
+      <p class="news-site--common-block__block-3U" data-testid="article-render__block"><span>Подробности выдуманного сюжета.</span></p><button data-testid="read-more">Читать далее</button>
+      <a class="news-site--card-news__titleLink-2Q"><div data-testid="card-title">Соседняя выдуманная новость</div></a>`,
+    sent: ["Выдуманный сюжет новостей", "Подробности выдуманного сюжета.", "Соседняя выдуманная новость", "Читать далее"],
+  },
+  {
+    id: "vcru",
+    url: "https://vc.ru/services/1000001-vydumannaya-statya",
+    evidence: "seen",
+    html: `<div class="content"><div class="content-header"><div class="author"><div class="author__main"><a class="author__name" href="/id1000001">Тестовый Автор</a></div><div class="author__details"><a class="content-header__topic" href="/services">Сервисы города</a><a class="noshrink"><time>03:30</time></a></div></div><div class="content-header__actions"><button class="button">Подписаться</button></div></div>
+        <div class="content__body"><h1 class="content-title"><span>Выдуманный заголовок материала</span></h1><figure class="block-wrapper"><div class="block-wrapper__content"><div class="block-text"><p>Первый придуманный абзац.</p></div></div></figure>
+        <figure class="block-wrapper"><h2 class="block-header"><span>Придуманный подзаголовок</span></h2></figure><figure><ul class="block-list"><li>Пункт придуманного списка</li></ul></figure><blockquote class="block-quote"><div class="block-quote__text"><p>Придуманная цитата</p></div></blockquote></div></div>
+      <div class="comments"><div class="comment-tree-item-shell__content"><div class="author comment-author"><a class="author__name" href="/tester">Тестовый Читатель</a></div><div class="comment-text"><p>Придуманный комментарий</p></div><div class="comment-footer"><a class="comment-action">Ответить</a></div></div>
+        <div class="comments-form"><div class="contenteditable__input" contenteditable="true"><p>Черновик ответа</p></div></div></div>`,
+    sent: ["Выдуманный заголовок материала", "Первый придуманный абзац.", "Придуманный подзаголовок", "Пункт придуманного списка", "Придуманная цитата", "Придуманный комментарий", "Сервисы города", "Подписаться", "Ответить"],
+  },
+  {
+    id: "vcru",
+    url: "https://vc.ru/popular",
+    evidence: "seen",
+    html: `<div class="content content--short"><div class="content__body"><div class="content-title"><a href="/ai/1000002">Заметка для ленты</a></div><div class="content__read-more"><button class="link-button">Показать полностью</button></div></div><a class="content-comment"><div class="content-comment__text">Лучший придуманный ответ</div></a></div>
+      <div class="news-widget"><a class="news-widget__title" href="/news/1000003">Короткая придуманная новость</a><button class="news-widget__show-more"><span>Показать ещё</span></button></div>`,
+    sent: ["Заметка для ленты", "Лучший придуманный ответ", "Короткая придуманная новость", "Показать полностью", "Показать ещё"],
+  },
+  {
+    id: "taobao",
+    url: "https://www.taobao.com/",
+    evidence: "seen",
+    html: `<ul class="site-nav-bd-l"><li id="J_SiteNavLogin" class="site-nav-menu site-nav-login"><div class="site-nav-sign"><a class="h">测试买家甲</a></div></li><li class="site-nav-menu"><div class="site-nav-menu-hd"><a><span>帮助中心</span></a></div></li>
+        <li id="J_MiniCart" class="site-nav-menu site-nav-cart"><div class="site-nav-menu-hd"><a><span>购物车</span></a></div><div class="site-nav-menu-bd"><a>篮子里的示例商品</a></div></li></ul>
+      <div class="info-wrapper double-line"><div class="info-wrapper-title"><span class="info-wrapper-title-text">示例毛线帽子冬季保暖款</span></div></div><div class="price-wrapper"><span class="price-unit">¥</span><span class="price-value">45</span></div>
+      <a class="home-ad-banner-item"><div class="home-ad-banner-item-title-top">示例补贴活动</div></a><div class="member-bd"><a class="member-nickurl"><strong>测试买家甲</strong></a><a class="member-delivery"><strong>2</strong>待收货物品</a></div>`,
+    sent: ["示例毛线帽子冬季保暖款", "示例补贴活动", "帮助中心", "购物车"],
+  },
+  {
+    id: "taobao",
+    url: "https://item.taobao.com/item.htm?id=100000000001",
+    evidence: "guess",
+    html: `<h1 class="mainTitle--ocKo1xwj">示例水杯大容量款</h1><span class="shopName--cSjM9uKk">示例小店铺</span><div class="Comments--ab12"><div class="content--FpIOzHeP">杯子很好用的示例评价</div></div>`,
+    sent: ["示例水杯大容量款", "杯子很好用的示例评价"],
+  },
+  {
+    id: "jd",
+    url: "https://global.jd.com/",
+    evidence: "seen",
+    html: `<ul class="fl"><li id="ttbar-login-2024" class="shortcut_btn login"><a class="nickname">测试买家乙</a></li><li id="ttbar-mycity-2024"><a class="ui-areamini-text" role="button">示例城市</a></li></ul><ul class="fr"><li class="shortcut_btn"><div class="dt"><a>企业采购</a></div></li></ul>
+      <div class="recommend_list"><div class="center clr"><div class="item"><div class="item_title">示例吸尘器家用多功能款</div><div class="price"><span class="symbol">￥</span>999.<span class="price_remaining">00</span></div></div></div></div><div id="settleup" class="dropdown"><a>篮子里的示例商品</a></div>`,
+    sent: ["示例吸尘器家用多功能款", "企业采购"],
+  },
+  {
+    id: "jd",
+    url: "https://www.jd.com/",
+    evidence: "seen",
+    html: `<a class="more2_lk"><div class="more2_info"><p class="more2_info_name more2_info_name_line1">示例面霜清爽保湿款</p><div class="more2_info_price"><i>¥</i><span class="more2_info_price_txt">280.</span></div></div></a>
+      <a class="core_focus_item"><div class="core_focus_item_title">示例电冰箱</div><div class="core_focus_item_desc">示例优惠说明</div></a><ul class="feeds-tab"><li role="tab"><div class="feeds-tab__item-title">为你推荐</div></li></ul>`,
+    sent: ["示例面霜清爽保湿款", "示例电冰箱", "示例优惠说明", "为你推荐"],
+  },
+  {
+    id: "jd",
+    url: "https://item.jd.com/100000000001.html",
+    evidence: "guess",
+    html: `<div class="sku-name">示例耳机无线降噪款</div><div class="comment-item"><p class="comment-con">音质不错的示例评价</p></div>`,
+    sent: ["示例耳机无线降噪款", "音质不错的示例评价"],
+  },
+  {
+    id: "github",
+    url: "https://github.com/example-user/demo-tool/issues/1",
+    evidence: "seen",
+    html: `<header><nav aria-label="Breadcrumbs"><a class="contextCrumb__Q8" href="/example-user"><span>example-user</span></a><a class="contextCrumb__Q8" href="/example-user/demo"><span>demo</span></a></nav><nav><a class="prc-components-UnderlineItem-7f" href="/example-user/demo"><span>Code</span></a><a class="prc-components-UnderlineItem-7f" href="/example-user/demo/issues"><span>Issues</span></a></nav></header>
+      <h1><bdi class="markdown-title issueTitle__zp" data-testid="issue-title">The sample window stays blank</bdi><span class="issueNumberText__ZP">#1</span></h1><button><span class="prc-Button-Label-FW">New issue</span></button>
+      <div data-testid="issue-body"><a class="authorLoginLink__51" href="/tester-one">tester-one</a><div class="markdown-body"><p>Open the made-up settings page.</p><ul><li>It should show a list</li></ul><pre class="notranslate"><code>const answer = sample();</code></pre></div></div>`,
+    sent: ["The sample window stays blank", "Open the made-up settings page.", "It should show a list", "Code", "Issues", "New issue"],
+  },
+  {
+    id: "github",
+    url: "https://github.com/example-user/demo-tool",
+    evidence: "seen",
+    html: `<p class="description__ej4leF">A made-up tool for writing tests</p><div class="prc-TopicTag-TopicTagGroup-CP"><a class="prc-TopicTag-TopicTag-LS" href="/topics/testing">testing</a></div>
+      <span class="RefSelectorText__DK">feature branch</span><table><tbody><tr><td><div class="react-directory-truncate"><a class="Link--primary" href="/example-user/demo-tool/tree/main/docs">docs</a></div></td><td><div class="react-directory-commit-message"><a class="Link--secondary" href="/example-user/demo-tool/commit/0a1b2c3">Explain the sample setup</a></div></td></tr></tbody></table>
+      <article class="markdown-body"><h2 class="heading-element">What is this sample?</h2><p>It is written for a test. Run <code>demo run</code> first.</p></article><a class="languageLink__V8" href="/example-user/demo-tool/search?l=python"><span>Python</span></a>`,
+    sent: ["A made-up tool for writing tests", "Explain the sample setup", "What is this sample?", "It is written for a test. Run", "first."],
+  },
+  {
+    id: "github",
+    url: "https://github.com/trending",
+    evidence: "seen",
+    html: `<article class="Box-row"><h2 class="h3"><a class="Link" href="/example-user/horizon"><span class="text-normal">example-user /</span> Horizon</a></h2><p class="col-9 color-fg-muted">A sample radar for made-up news</p><span itemprop="programmingLanguage">Python</span></article>
+      <nav class="subnav"><a class="subnav-item" href="/trending/developers">Developers</a></nav>`,
+    sent: ["A sample radar for made-up news", "Developers"],
+  },
 ];

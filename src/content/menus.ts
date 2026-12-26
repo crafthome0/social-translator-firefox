@@ -35,7 +35,7 @@ const PRIVATE = [
 const PERSON = '[class*="nick" i], [class*="author" i], [class*="user" i]';
 /** Links around which "user" in a class name means the reader's own corner, not a person. */
 const OWN_CORNER = /log-?in|sign-?(?:in|up)|regist|passport|\/(?:self|me)\b/i;
-const PROFILE_LINK = /\/(?:u|n|user|users|profile|people|space)\/(?!(?:self|me)\b)[^/?]+|^\/@|^\/(?:id|club|public)?\d{5,}\/?(?:\?|$)|\/home\/main\?(?:.*&)?id=/;
+const PROFILE_LINK = /\/(?:u|n|user|users|profile|people|space)\/(?!(?:self|me|index|issue|service|custom)\b)[^/?]+|^\/@|^\/(?:id|club|public)?\d{5,}\/?(?:\?|$)|\/home\/main\?(?:.*&)?id=/;
 /** In an app of private things, a link with an id in it leads to one document, folder or conversation. */
 const OBJECT_LINK = /[/-](?:\d[\d:]*|(?=\w*\d)\w{8,})(?:[/?]|$)/;
 

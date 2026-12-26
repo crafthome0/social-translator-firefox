@@ -99,6 +99,12 @@ async function main(): Promise<void> {
   watchForEditing(document);
   document.addEventListener("scroll", queueScan, { capture: true, passive: true });
   watchPresses(window);
+  // Turbo keeps a copy of the page for the back button, and puts a new body in for the next one.
+  document.addEventListener("turbo:before-cache", resetPage);
+  document.addEventListener("turbo:render", () => {
+    attach();
+    queueScan();
+  });
   attach();
   queueScan();
 
@@ -256,12 +262,18 @@ function watchPresses(view: EventTarget): void {
 
 /** A page may tell its tabs apart by their words, so a press finds the ones it wrote. */
 function lendLabels(event: Event): void {
+  const path = event.composedPath().filter((node): node is HTMLElement => isElement(node as Node));
+  const { quoteControls } = adapter;
+  if (quoteControls && ("key" in event && event.key === "r" ? !path.some(isEditable) : path.some((el) => el.matches(quoteControls)))) {
+    // It takes the words of a post, not only of its label.
+    for (const ref of live.keys()) ref.deref()?.lendOriginal?.();
+    return;
+  }
   if ("key" in event && event.key !== "Enter" && event.key !== " ") return;
   const labels = [...live].flatMap(([ref, kind]) => {
     const label = kind === "menu" ? ref.deref() : undefined;
     return label?.isApplied() ? [label] : [];
   });
-  const path = event.composedPath().filter((node): node is HTMLElement => isElement(node as Node));
   // The whole control, wherever in it the press lands. One without a role is the nearest element with a label in it.
   const control = path.find((el) => el.matches(PRESSABLE)) ?? path.find((el) => labels.some(({ body }) => el.contains(body)));
   for (const label of labels) if (path.includes(label.body) || control?.contains(label.body)) label.lendOriginal?.();
@@ -400,6 +412,7 @@ function replace(target: Target, insist: boolean): Replacement | null {
       : createReplacement(container, target.body, {
         toggle: target.toggleable === true,
         menu: target.kind === "menu",
+        ...(adapter.verbatim ? { verbatim: adapter.verbatim } : {}),
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
         ...(target.ignore ? { ignore: target.ignore } : {}),

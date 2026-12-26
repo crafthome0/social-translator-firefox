@@ -262,7 +262,7 @@ interface GroupMember {
 export function createReplacement(
   container: HTMLElement,
   body: HTMLElement,
-  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; menu?: boolean } = {},
+  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; menu?: boolean; verbatim?: RegExp } = {},
 ): Replacement {
   const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
@@ -480,6 +480,8 @@ export interface CaptureOptions {
   readEditable?: boolean;
   /** A control's label: short words count, and its badge and shortcut are kept. */
   menu?: boolean;
+  /** Words with this shape are not sent, and stay in their place. */
+  verbatim?: RegExp;
 }
 
 export interface Capture {
@@ -503,9 +505,12 @@ export function captureText(body: HTMLElement, options: CaptureOptions = {}): Ca
    * sent at all — an empty string makes the endpoint reject the whole request with
    * HTTP 400 — they are restored from the original separators instead.
    */
-  const layout = originals.map((text) => text.split(LINE_BREAKS).flatMap((line) => splitLine(line, options.menu)));
+  const layout = originals.map((text) => text.split(LINE_BREAKS).flatMap((line) => splitLine(line, options)));
   const slots = layout.flatMap((pieces, node) =>
-    pieces.flatMap(({ secret, text }, piece) => (!secret && /\p{L}/u.test(text) ? [{ node, piece }] : [])),
+    pieces.flatMap(({ secret, text }, piece) =>
+      // A lone "in" between two file names says too little, as a lone word in an element does.
+      !secret && /\p{L}/u.test(text) && !(!options.menu && pieces.some((other) => other.secret) && options.verbatim && BARE_TOKEN.test(text.trim())) ? [{ node, piece }] : [],
+    ),
   );
   return {
     nodes,
@@ -561,9 +566,9 @@ export function sameText(
 const LINE_BREAKS = /(\n+)/;
 
 /** A line's translatable pieces, and the private details between them. */
-function splitLine(line: string, menu = false): Piece[] {
+function splitLine(line: string, { menu, verbatim }: CaptureOptions): Piece[] {
   if (line.startsWith("\n")) return [{ text: line, secret: false }];
-  return menu ? splitBadge(line).flatMap((piece) => (piece.secret ? piece : splitSecrets(piece.text))) : splitSecrets(line);
+  return menu ? splitBadge(line).flatMap((piece) => (piece.secret ? piece : splitSecrets(piece.text, verbatim))) : splitSecrets(line, verbatim);
 }
 
 /**
@@ -651,6 +656,8 @@ function isLinkFragment(text: string, parent: HTMLElement): boolean {
   return IDENTIFIER.test(text) || /^[\s/:.\-–—|·]+$/.test(text);
 }
 
+/** Keys are written in Latin letters. In another script it is a label in a bar of shortcuts to pages. */
+const LATIN_ONLY = /^[\P{L}\p{Script=Latin}]*$/u;
 const SHORTCUT_SELECTOR = 'kbd, [class*="shortcut" i], [class*="hotkey" i]';
 
 /** An icon font draws a word such as "home" as a picture, which another word would break. */
@@ -681,7 +688,7 @@ function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions
       if (blocked(node)) return NodeFilter.FILTER_REJECT;
       // WeChat renders every plain chat message as a <pre>.
       if (!translateCode && parent.closest("code, pre:not(.js_message_plain)")) return NodeFilter.FILTER_REJECT;
-      if (options.menu && (parent.closest(SHORTCUT_SELECTOR) || isIcon(text, parent))) return NodeFilter.FILTER_REJECT;
+      if (options.menu && ((parent.closest(SHORTCUT_SELECTOR) && LATIN_ONLY.test(text)) || isIcon(text, parent))) return NodeFilter.FILTER_REJECT;
       if (isLabel) return NodeFilter.FILTER_ACCEPT;
       // Identifiers stay verbatim whether or not they sit inside an anchor.
       if ([IDENTIFIER, SLUG, BARE_TOKEN, NO_LETTERS, ACCOUNT_ID].some((shape) => shape.test(text))) {

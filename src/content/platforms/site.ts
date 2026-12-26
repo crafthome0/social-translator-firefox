@@ -28,19 +28,32 @@ export interface SiteSpec {
   privateLists?: string;
   /** The site's own one-word paths. Any other one is somebody's page. */
   sections?: readonly string[];
+  /** Tested on host and path: pages about the user's account or orders, where nothing is read at all. */
+  privatePages?: RegExp;
+  /** The same by the page's title, for hosts too many to know. */
+  privateTitles?: RegExp;
+  isProfileLink?: PlatformAdapter["isProfileLink"];
+  verbatim?: RegExp;
+  quoteControls?: string;
 }
 
 export function defineSite(spec: SiteSpec): PlatformAdapter {
+  const isPrivateTitle = (): boolean => spec.privateTitles?.test(document.title) === true;
   return {
     id: spec.id,
     ...(spec.display ? { display: spec.display } : {}),
     ...(spec.isChat ? { isChat: true } : {}),
     ...(spec.privateSidebar ? { privateSidebar: true } : {}),
+    ...(spec.isProfileLink ? { isProfileLink: spec.isProfileLink } : {}),
+    ...(spec.verbatim ? { verbatim: spec.verbatim } : {}),
+    ...(spec.quoteControls ? { quoteControls: spec.quoteControls } : {}),
     isPrivate: (el) =>
+      isPrivateTitle() ||
       (!!spec.privateLists && el.closest(spec.privateLists) !== null) || (spec.readEditable === true && isDocumentName(el)),
     ...(spec.sections ? { isProfileLink: (_link, path) => isHandle(path, spec.sections!) } : {}),
 
-    matches: ({ hostname }) =>
+    matches: ({ hostname, pathname }) =>
+      !spec.privatePages?.test(hostname + pathname) &&
       spec.hosts.some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)),
 
     observeRoot: () => document.body,
@@ -49,6 +62,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
 
     findTargets(root) {
       const targets: Target[] = [];
+      if (isPrivateTitle()) return targets;
       const scopes: ParentNode[] = [root, ...innerRoots(document, spec.shadowHosts)];
       for (const { kind, selector, paragraphs } of spec.rules) {
         for (const scope of scopes) {

@@ -75,7 +75,8 @@ export interface Piece {
   secret: boolean;
 }
 
-export function splitSecrets(line: string): Piece[] {
+/** `verbatim` is what a site keeps as it is, such as file names. */
+export function splitSecrets(line: string, verbatim?: RegExp): Piece[] {
   if (LONE_PASSWORD.test(line.trim()) || isCodeList(line.trim())) return [{ text: line, secret: true }];
 
   const spans: [start: number, end: number][] = [];
@@ -83,6 +84,7 @@ export function splitSecrets(line: string): Piece[] {
     for (const match of line.matchAll(pattern)) spans.push([match.index, match.index + match[0].length]);
   };
   ALWAYS.forEach(cut);
+  if (verbatim) cut(verbatim);
   cut(PLAIN_CODE);
   if (CODE_WORD.test(line)) CODES.forEach(cut);
   for (const { 0: digits, index } of line.matchAll(/(?<![\d.,])\d{13,19}(?![\d.,])/g)) {
