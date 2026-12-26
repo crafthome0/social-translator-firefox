@@ -1,7 +1,7 @@
 import { ext } from "../lib/browser";
 import type { BackgroundRequest, Reply, TranslateBatchRequest, TranslationErrorInfo } from "../lib/messages";
 import { loadSecrets, openAiKeyForBaseUrl } from "../lib/secrets";
-import { loadSettings } from "../lib/settings";
+import { loadSettings, type Settings } from "../lib/settings";
 import { listModels as listCodexModels, translateBatch as translateViaCodex } from "../lib/translate/codex";
 import {
   logout as codexLogout,
@@ -11,6 +11,7 @@ import {
 import { isReasoningEffort } from "../lib/translate/effort";
 import { translateBatch as translateViaGoogleFree } from "../lib/translate/google-free";
 import { translateBatch as translateViaGoogleOfficial } from "../lib/translate/google-official";
+import { isTimeoutError } from "../lib/translate/http";
 import { listModels as listOpenAiCompatibleModels, translateBatch as translateViaOpenAiCompatible } from "../lib/translate/openai-compatible";
 import {
   isProviderId,
@@ -82,7 +83,13 @@ async function dispatch(message: BackgroundRequest): Promise<unknown> {
 
 async function translate(request: TranslateBatchRequest): Promise<TranslateResult[]> {
   const { texts, targetLanguage, sourceLanguage, preferredProvider } = request;
-  const results = await translateWith(preferredProvider, texts, targetLanguage, sourceLanguage);
+  const results = await translateWith(
+    preferredProvider,
+    texts,
+    targetLanguage,
+    sourceLanguage,
+    request.retryOnOverload !== false,
+  );
   if (results.length !== texts.length) {
     throw new TranslationError("provider returned a mismatched batch", preferredProvider, "unknown");
   }
@@ -100,22 +107,37 @@ async function translateWith(
   provider: ProviderId,
   texts: readonly string[],
   targetLanguage: string,
-  sourceLanguage?: string,
+  sourceLanguage: string | undefined,
+  retryOnOverload: boolean,
 ): Promise<TranslateResult[]> {
-  const attempts = isAiProvider(provider) ? MAX_OVERLOAD_ATTEMPTS : 1;
+  const ai = isAiProvider(provider);
+  const attempts = ai && retryOnOverload ? MAX_OVERLOAD_ATTEMPTS : 1;
+  let cutsBefore = 0;
+  let activeKey: string | undefined;
   for (let attempt = 1; ; attempt += 1) {
-    await acquireTranslationSlot(provider);
+    const settings = ai ? await loadSettings() : undefined;
+    const key = slotKeyFor(provider, settings);
+    const slots = slotsFor(key, provider);
+    if (activeKey !== key) {
+      cutsBefore = slots.cuts;
+      activeKey = key;
+    }
+    await acquireTranslationSlot(slots);
     try {
-      const results = await translateInSlot(provider, texts, targetLanguage, sourceLanguage);
-      if (isAiProvider(provider)) recordTranslationSuccess(provider);
+      const results = await translateInSlot(provider, texts, targetLanguage, sourceLanguage, settings);
+      if (ai) recordTranslationSuccess(slots);
       return results;
     } catch (error) {
-      if (!isAiProvider(provider) || !(error instanceof TranslationError)) throw error;
+      if (!ai || !(error instanceof TranslationError)) throw error;
+      if (isTimeoutFailure(error)) {
+        recordTranslationCut(slots, cutsBefore);
+        throw error;
+      }
       if (error.reason !== "rate-limit" && error.overloaded !== true) throw error;
-      const delayMs = recordTranslationOverload(provider, error, attempt);
+      const delayMs = recordTranslationOverload(slots, error, attempt, cutsBefore);
       if (attempt >= attempts || delayMs > MAX_INLINE_RETRY_WAIT_MS) throw error;
     } finally {
-      releaseTranslationSlot(provider);
+      releaseTranslationSlot(slots);
     }
   }
 }
@@ -124,12 +146,14 @@ async function translateInSlot(
   provider: ProviderId,
   texts: readonly string[],
   targetLanguage: string,
-  sourceLanguage?: string,
+  sourceLanguage: string | undefined,
+  loadedSettings?: Settings,
 ): Promise<TranslateResult[]> {
   if (provider === "google-free") {
     return translateViaGoogleFree(texts, targetLanguage, sourceLanguage ?? "auto");
   }
-  const [settings, secrets] = await Promise.all([loadSettings(), loadSecrets()]);
+  const settings = loadedSettings ?? (await loadSettings());
+  const secrets = await loadSecrets();
   try {
     let results: TranslateResult[];
     if (provider === "google-official") {
@@ -214,25 +238,56 @@ const MAX_OVERLOAD_ATTEMPTS = 3;
 const DEFAULT_RETRY_BASE_MS = 250;
 const MAX_INLINE_RETRY_WAIT_MS = 5_000;
 
+interface SlotWaiter {
+  resolve: () => void;
+  reject: (error: TranslationError) => void;
+}
+
 interface TranslationSlots {
+  provider: ProviderId;
   active: number;
   limit: number;
   max: number;
-  waiters: (() => void)[];
+  waiters: SlotWaiter[];
   cooldownUntil: number;
   timer: ReturnType<typeof setTimeout> | undefined;
+  cuts: number;
 }
 
-const translationSlots = new Map<ProviderId, TranslationSlots>();
+const translationSlots = new Map<string, TranslationSlots>();
 
-function slotsFor(provider: ProviderId): TranslationSlots {
-  let slots = translationSlots.get(provider);
+function slotKeyFor(provider: ProviderId, settings: Settings | undefined): string {
+  if (provider === "openai-compatible" && settings) {
+    return `${provider}\u0000${settings.openaiBaseUrl}\u0000${settings.openaiModel}`;
+  }
+  if (provider === "codex" && settings) return `${provider}\u0000${settings.codexModel}`;
+  return provider;
+}
+
+function slotsFor(key: string, provider: ProviderId): TranslationSlots {
+  let slots = translationSlots.get(key);
   if (!slots) {
     const max = MAX_CONCURRENT_TRANSLATIONS[provider];
-    slots = { active: 0, limit: max, max, waiters: [], cooldownUntil: 0, timer: undefined };
-    translationSlots.set(provider, slots);
+    slots = {
+      provider,
+      active: 0,
+      limit: max,
+      max,
+      waiters: [],
+      cooldownUntil: 0,
+      timer: undefined,
+      cuts: 0,
+    };
+    translationSlots.set(key, slots);
   }
   return slots;
+}
+
+function cooldownError(provider: ProviderId, remainingMs: number): TranslationError {
+  return new TranslationError("rate limit cooldown exceeds 5s", provider, "rate-limit", {
+    retryAfterMs: remainingMs,
+    overloaded: true,
+  });
 }
 
 function pumpTranslationSlots(slots: TranslationSlots): void {
@@ -242,40 +297,58 @@ function pumpTranslationSlots(slots: TranslationSlots): void {
   }
   if (slots.waiters.length === 0) return;
   const now = Date.now();
-  if (now < slots.cooldownUntil) {
+  const remaining = slots.cooldownUntil - now;
+  if (remaining > MAX_INLINE_RETRY_WAIT_MS) {
+    const waiters = slots.waiters.splice(0);
+    for (const waiter of waiters) waiter.reject(cooldownError(slots.provider, remaining));
+    return;
+  }
+  if (remaining > 0) {
     slots.timer = setTimeout(() => {
       slots.timer = undefined;
       pumpTranslationSlots(slots);
-    }, slots.cooldownUntil - now);
+    }, Math.min(remaining, MAX_INLINE_RETRY_WAIT_MS));
     return;
   }
   while (slots.active < slots.limit && slots.waiters.length > 0) {
     slots.active += 1;
-    slots.waiters.shift()!();
+    slots.waiters.shift()!.resolve();
   }
 }
 
-function acquireTranslationSlot(provider: ProviderId): Promise<void> {
-  const slots = slotsFor(provider);
-  if (slots.active < slots.limit && Date.now() >= slots.cooldownUntil) {
+function acquireTranslationSlot(slots: TranslationSlots): Promise<void> {
+  const remaining = slots.cooldownUntil - Date.now();
+  if (remaining > MAX_INLINE_RETRY_WAIT_MS) {
+    return Promise.reject(cooldownError(slots.provider, remaining));
+  }
+  if (slots.active < slots.limit && remaining <= 0) {
     slots.active += 1;
     return Promise.resolve();
   }
-  return new Promise<void>((resolve) => {
-    slots.waiters.push(resolve);
+  return new Promise<void>((resolve, reject) => {
+    slots.waiters.push({ resolve, reject });
     pumpTranslationSlots(slots);
   });
 }
 
-function releaseTranslationSlot(provider: ProviderId): void {
-  const slots = slotsFor(provider);
+function releaseTranslationSlot(slots: TranslationSlots): void {
   slots.active -= 1;
   pumpTranslationSlots(slots);
 }
 
-function recordTranslationOverload(provider: ProviderId, error: TranslationError, attempt: number): number {
-  const slots = slotsFor(provider);
+function recordTranslationCut(slots: TranslationSlots, cutsBefore: number): void {
+  if (slots.cuts !== cutsBefore) return;
   slots.limit = Math.max(1, Math.floor(slots.limit / 2));
+  slots.cuts += 1;
+}
+
+function recordTranslationOverload(
+  slots: TranslationSlots,
+  error: TranslationError,
+  attempt: number,
+  cutsBefore: number,
+): number {
+  recordTranslationCut(slots, cutsBefore);
   const delayMs =
     error.retryAfterMs !== undefined
       ? Math.max(0, error.retryAfterMs)
@@ -285,11 +358,14 @@ function recordTranslationOverload(provider: ProviderId, error: TranslationError
   return delayMs;
 }
 
-function recordTranslationSuccess(provider: ProviderId): void {
-  const slots = slotsFor(provider);
+function recordTranslationSuccess(slots: TranslationSlots): void {
   if (Date.now() < slots.cooldownUntil || slots.limit >= slots.max) return;
   slots.limit += 1;
   pumpTranslationSlots(slots);
+}
+
+function isTimeoutFailure(error: TranslationError): boolean {
+  return error.timedOut === true || isTimeoutError(error.cause);
 }
 
 /** Clears queued slots and adaptive limits between tests. */
@@ -322,6 +398,7 @@ function parseMessage(value: unknown): BackgroundRequest | null {
   if (typeof message.targetLanguage !== "string" || message.targetLanguage.length === 0) return null;
   if (!isProviderId(message.preferredProvider)) return null;
   if (message.sourceLanguage !== undefined && typeof message.sourceLanguage !== "string") return null;
+  if (message.retryOnOverload !== undefined && typeof message.retryOnOverload !== "boolean") return null;
 
   const request: TranslateBatchRequest = {
     kind: "translate-batch",
@@ -330,6 +407,7 @@ function parseMessage(value: unknown): BackgroundRequest | null {
     preferredProvider: message.preferredProvider,
   };
   if (typeof message.sourceLanguage === "string") request.sourceLanguage = message.sourceLanguage;
+  if (typeof message.retryOnOverload === "boolean") request.retryOnOverload = message.retryOnOverload;
   return request;
 }
 

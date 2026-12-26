@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { handleMessage, resetTranslationSlots, type Sender } from "../src/background/handler";
+import { translateBatchInBackground } from "../src/lib/messages";
 import { vaultGet, vaultSet } from "../src/lib/vault";
 import {
   clearVault,
@@ -40,6 +41,19 @@ async function send(message: unknown, sender: Sender) {
     return { keptOpen, reply: replied ? await replyPromise : undefined };
   }
   return { keptOpen, reply: await replyPromise };
+}
+
+async function useOpenAi(baseUrl = "https://llm.example.com/v1", model = "m") {
+  env.sync.data.settings = {
+    preferredProvider: "openai-compatible",
+    openaiBaseUrl: baseUrl,
+    openaiModel: model,
+  };
+  await vaultSet("providerSecrets", {
+    googleApiKey: "",
+    openaiApiKey: "sk-openai",
+    openaiApiKeyOrigin: "https://llm.example.com",
+  });
 }
 
 describe("background message handling", () => {
@@ -527,6 +541,234 @@ describe("background message handling", () => {
     );
     expect(reply).toMatchObject({ ok: false });
     expect(calls).toHaveLength(1);
+  });
+
+  test("fails fast when Retry-After is longer than the inline wait limit", async () => {
+    await useOpenAi();
+    const calls = installFetch(
+      () => new Response("slow down", { status: 429, headers: { "Retry-After": "3600" } }),
+    );
+    const request = {
+      kind: "translate-batch",
+      texts: ["Hi"],
+      targetLanguage: "ko",
+      preferredProvider: "openai-compatible",
+    };
+    const firstStarted = Date.now();
+    const first = await send(request, tabSender);
+    expect(first.reply).toMatchObject({ ok: false });
+    expect((first.reply as { error: string }).error).toContain("rate limit");
+    expect(calls).toHaveLength(1);
+    expect(Date.now() - firstStarted).toBeLessThan(1000);
+
+    const nextStarted = Date.now();
+    const next = await send(request, tabSender);
+    expect(next.reply).toMatchObject({ ok: false });
+    expect((next.reply as { error: string }).error).toContain("rate limit");
+    expect(calls).toHaveLength(1);
+    expect(Date.now() - nextStarted).toBeLessThan(1000);
+  });
+
+  test("caps the cooldown timer for a huge Retry-After", async () => {
+    await useOpenAi();
+    const calls = installFetch(
+      () => new Response("slow down", { status: 429, headers: { "Retry-After": "2592000" } }),
+    );
+    const request = {
+      kind: "translate-batch",
+      texts: ["Hi"],
+      targetLanguage: "ko",
+      preferredProvider: "openai-compatible",
+    };
+    expect((await send(request, tabSender)).reply).toMatchObject({ ok: false });
+    const started = Date.now();
+    expect((await send(request, tabSender)).reply).toMatchObject({ ok: false });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("rejects queued requests when a long Retry-After starts", async () => {
+    await useOpenAi();
+    const gates: ((response: Response) => void)[] = [];
+    const calls = installFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          gates.push(resolve);
+        }),
+    );
+    const request = {
+      kind: "translate-batch",
+      texts: ["Stalled"],
+      targetLanguage: "ko",
+      preferredProvider: "openai-compatible",
+    };
+    const pending = Array.from({ length: 13 }, () => send(request, tabSender));
+    await sleep(20);
+    expect(calls).toHaveLength(12);
+
+    gates[0]!(new Response("slow down", { status: 429, headers: { "Retry-After": "3600" } }));
+    const queued = await pending[12]!;
+    expect(queued.reply).toMatchObject({ ok: false });
+    expect((queued.reply as { error: string }).error).toContain("rate limit");
+    expect(calls).toHaveLength(12);
+
+    const success = jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] });
+    for (let index = 1; index < 12; index += 1) gates[index]!(success);
+    await Promise.all(pending.slice(0, 12));
+  });
+
+  test("starts fresh concurrency state when the OpenAI address or model changes", async () => {
+    await useOpenAi("https://a.example.com/v1", "m1");
+    const calls = installFetch((url, init) => {
+      const model = (JSON.parse(String(init.body)) as { model: string }).model;
+      if (url.includes("a.example.com") && model === "m1") {
+        return new Response("slow down", { status: 429, headers: { "Retry-After": "3600" } });
+      }
+      return jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] });
+    });
+    const request = {
+      kind: "translate-batch",
+      texts: ["Hi"],
+      targetLanguage: "ko",
+      preferredProvider: "openai-compatible",
+    };
+    expect((await send(request, tabSender)).reply).toMatchObject({ ok: false });
+
+    await useOpenAi("https://b.example.com/v1", "m1");
+    expect((await send(request, tabSender)).reply).toMatchObject({ ok: true });
+
+    await useOpenAi("https://a.example.com/v1", "m2");
+    expect((await send(request, tabSender)).reply).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(3);
+  });
+
+  test("cuts AI concurrency on a timeout without retrying the timed-out request", async () => {
+    await useOpenAi();
+    const timedOut = installFetch(() =>
+      Promise.reject(Object.assign(new Error("request timed out"), { name: "TimeoutError" })),
+    );
+    const request = {
+      kind: "translate-batch",
+      texts: ["Hi"],
+      targetLanguage: "ko",
+      preferredProvider: "openai-compatible",
+    };
+    const failed = await send(request, tabSender);
+    expect(failed.reply).toMatchObject({ ok: false });
+    expect((failed.reply as { error: string }).error).toContain("timed out");
+    expect(timedOut).toHaveLength(1);
+
+    const gates: (() => void)[] = [];
+    const calls = installFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          gates.push(() => resolve(jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] })));
+        }),
+    );
+    const pending = Array.from({ length: 8 }, () => send(request, tabSender));
+    await sleep(20);
+    expect(calls).toHaveLength(6);
+    for (let index = 0; index < 8; index += 1) {
+      while (gates.length <= index) await sleep(5);
+      gates[index]!();
+    }
+    const replies = await Promise.all(pending);
+    for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
+  });
+
+  test("counts one wave of concurrent 429s as a single cut", async () => {
+    await useOpenAi();
+    let callCount = 0;
+    const firstWave: ((response: Response) => void)[] = [];
+    installFetch(() => {
+      callCount += 1;
+      if (callCount <= 12) {
+        return new Promise<Response>((resolve) => {
+          firstWave.push(resolve);
+        });
+      }
+      return new Response("slow down", { status: 429, headers: { "Retry-After": "0" } });
+    });
+    const request = {
+      kind: "translate-batch",
+      texts: ["Hi"],
+      targetLanguage: "ko",
+      preferredProvider: "openai-compatible",
+    };
+    const pending = Array.from({ length: 12 }, () => send(request, tabSender));
+    await sleep(20);
+    expect(firstWave).toHaveLength(12);
+    for (const resolve of firstWave) {
+      resolve(new Response("slow down", { status: 429, headers: { "Retry-After": "0" } }));
+    }
+    for (const reply of await Promise.all(pending)) expect(reply.reply).toMatchObject({ ok: false });
+
+    const gates: (() => void)[] = [];
+    const calls = installFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          gates.push(() => resolve(jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] })));
+        }),
+    );
+    const next = Array.from({ length: 8 }, () => send(request, tabSender));
+    await sleep(20);
+    expect(calls).toHaveLength(6);
+    for (let index = 0; index < 8; index += 1) {
+      while (gates.length <= index) await sleep(5);
+      gates[index]!();
+    }
+    const replies = await Promise.all(next);
+    for (const reply of replies) expect(reply.reply).toMatchObject({ ok: true });
+  });
+
+  test("does not retry overloads when the content script owns retries", async () => {
+    await useOpenAi();
+    let attempts = 0;
+    const calls = installFetch(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response("slow down", { status: 429, headers: { "Retry-After": "0" } });
+      }
+      return jsonResponse({ choices: [{ message: { content: items([["안녕", "en"]]) } }] });
+    });
+    const request = {
+      kind: "translate-batch",
+      texts: ["Hi"],
+      targetLanguage: "ko",
+      preferredProvider: "openai-compatible",
+      retryOnOverload: false,
+    };
+    const first = await send(request, tabSender);
+    expect(first.reply).toMatchObject({ ok: false });
+    expect((first.reply as { error: string }).error).toContain("rate limit");
+    expect(calls).toHaveLength(1);
+
+    const next = await send(request, tabSender);
+    expect(next.reply).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  test("content batch helper asks background not to retry overloads", async () => {
+    const sent: unknown[] = [];
+    (globalThis as unknown as { browser: { runtime: { sendMessage: (message: unknown) => Promise<unknown> } } }).browser.runtime.sendMessage =
+      async (message) => {
+        sent.push(message);
+        return { ok: true, value: [] };
+      };
+    await translateBatchInBackground({
+      texts: ["Hi"],
+      targetLanguage: "ko",
+      preferredProvider: "google-free",
+    });
+    expect(sent).toEqual([
+      {
+        kind: "translate-batch",
+        retryOnOverload: false,
+        texts: ["Hi"],
+        targetLanguage: "ko",
+        preferredProvider: "google-free",
+      },
+    ]);
   });
 
   test("passes multi-text batches to the model and keeps order", async () => {

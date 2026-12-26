@@ -143,6 +143,7 @@ describe("openai-compatible provider", () => {
     ).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(TranslationError);
     expect((error as TranslationError).reason).toBe("network");
+    expect((error as TranslationError).timedOut).toBe(true);
     expect((error as Error).message).toContain("timed out");
     expect((calls[0]!.init.signal as AbortSignal | undefined)?.aborted).toBe(true);
   });
@@ -396,6 +397,7 @@ describe("codex provider", () => {
     );
     expect(error).toBeInstanceOf(TranslationError);
     expect((error as TranslationError).reason).toBe("network");
+    expect((error as TranslationError).timedOut).toBe(true);
     expect((error as Error).message).toContain("timed out");
     expect((calls[0]!.init.signal as AbortSignal | undefined)?.aborted).toBe(true);
   });

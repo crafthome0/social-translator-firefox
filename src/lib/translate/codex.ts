@@ -81,11 +81,12 @@ export async function translateBatch(
     });
   } catch (error) {
     if (error instanceof TranslationError) throw error;
+    const timedOut = isTimeoutError(error);
     throw new TranslationError(
-      isTimeoutError(error) ? "request timed out" : "network request failed",
+      timedOut ? "request timed out" : "network request failed",
       "codex",
       "network",
-      { cause: error },
+      { cause: error, timedOut },
     );
   }
 }

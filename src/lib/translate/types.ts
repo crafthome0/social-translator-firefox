@@ -26,17 +26,25 @@ export class TranslationError extends Error {
   readonly retryAfterMs: number | undefined;
   /** The server is overloaded or rate limiting; retrying later may succeed. */
   readonly overloaded: boolean | undefined;
+  /** The request timed out; slow servers may need fewer concurrent requests. */
+  readonly timedOut: boolean | undefined;
 
   constructor(
     message: string,
     readonly provider: ProviderId,
     readonly reason: TranslationErrorReason,
-    options?: { cause?: unknown; retryAfterMs?: number | undefined; overloaded?: boolean | undefined },
+    options?: {
+      cause?: unknown;
+      retryAfterMs?: number | undefined;
+      overloaded?: boolean | undefined;
+      timedOut?: boolean | undefined;
+    },
   ) {
     super(message, options);
     this.name = "TranslationError";
     this.retryAfterMs = options?.retryAfterMs;
     this.overloaded = options?.overloaded;
+    this.timedOut = options?.timedOut;
   }
 }
 

@@ -13,6 +13,8 @@ export interface TranslateBatchRequest {
   /** Omit to detect the source language. */
   sourceLanguage?: string;
   preferredProvider: ProviderId;
+  /** Content scripts retry overloads themselves; false keeps background from retrying too. */
+  retryOnOverload?: boolean;
 }
 
 export interface CodexStatusRequest {
@@ -70,7 +72,7 @@ async function request<T>(message: BackgroundRequest): Promise<T> {
 export function translateBatchInBackground(
   message: Omit<TranslateBatchRequest, "kind">,
 ): Promise<TranslateResult[]> {
-  return request<TranslateResult[]>({ kind: "translate-batch", ...message });
+  return request<TranslateResult[]>({ kind: "translate-batch", retryOnOverload: false, ...message });
 }
 
 export function codexStatus(): Promise<CodexStatus> {
