@@ -42,6 +42,8 @@ const REQUIRED_MATCHES = [
   "https://zhihu.com/*",
   "https://zhuanlan.zhihu.com/*",
   "https://*.taobao.com/*",
+  "https://cashier.alipay.com/*",
+  "https://excashier.alipay.com/*",
   "https://*.jd.com/*",
   "https://www.nicovideo.jp/*",
   "https://nicovideo.jp/*",

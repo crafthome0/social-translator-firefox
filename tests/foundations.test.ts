@@ -102,6 +102,8 @@ describe("sites", () => {
       "https://zhihu.com/*",
       "https://zhuanlan.zhihu.com/*",
       "https://*.taobao.com/*",
+      "https://cashier.alipay.com/*",
+      "https://excashier.alipay.com/*",
       "https://*.jd.com/*",
       "https://dzen.ru/*",
       "https://www.dzen.ru/*",
@@ -157,7 +159,7 @@ describe("sites", () => {
     const expected = [
       ["dzen", "Dzen", ["https://dzen.ru/*", "https://www.dzen.ru/*"]],
       ["vcru", "vc.ru", ["https://vc.ru/*"]],
-      ["taobao", "Taobao", ["https://*.taobao.com/*"]],
+      ["taobao", "Taobao", ["https://*.taobao.com/*", "https://cashier.alipay.com/*", "https://excashier.alipay.com/*"]],
       ["jd", "JD", ["https://*.jd.com/*"]],
       ["github", "GitHub", ["https://github.com/*"]],
     ] as const;
@@ -166,6 +168,21 @@ describe("sites", () => {
       expect(site?.label).toBe(label);
       expect(site?.matches).toEqual([...matches]);
     }
+  });
+
+  test("keeps Alipay payment hosts under the Taobao switch without a wildcard or new site", () => {
+    expect(SITE_IDS).toHaveLength(24);
+    expect((SITE_IDS as readonly string[]).includes("alipay")).toBe(false);
+    expect(SITE_MATCHES.filter((pattern) => pattern.includes("alipay.com"))).toEqual([
+      "https://cashier.alipay.com/*",
+      "https://excashier.alipay.com/*",
+    ]);
+    expect(SITE_MATCHES).not.toContain("https://*.alipay.com/*");
+    expect(SITES.find((site) => site.id === "taobao")?.matches).toEqual([
+      "https://*.taobao.com/*",
+      "https://cashier.alipay.com/*",
+      "https://excashier.alipay.com/*",
+    ]);
   });
 
   test("shows Niconico, Yahoo Japan, and Zhihu with their hosts", () => {

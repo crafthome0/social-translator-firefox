@@ -116,7 +116,16 @@ export const SITES: readonly SiteInfo[] = [
     matches: ["https://www.zhihu.com/*", "https://zhihu.com/*", "https://zhuanlan.zhihu.com/*"],
     defaultEnabled: true,
   },
-  { id: "taobao", label: "Taobao", matches: ["https://*.taobao.com/*"], defaultEnabled: true },
+  {
+    id: "taobao",
+    label: "Taobao",
+    matches: [
+      "https://*.taobao.com/*",
+      "https://cashier.alipay.com/*",
+      "https://excashier.alipay.com/*",
+    ],
+    defaultEnabled: true,
+  },
   { id: "jd", label: "JD", matches: ["https://*.jd.com/*"], defaultEnabled: true },
   {
     id: "niconico",

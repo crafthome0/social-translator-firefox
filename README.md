@@ -93,7 +93,7 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 | Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
 | Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
-| Taobao | `https://*.taobao.com/*` |
+| Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*` |
 | JD | `https://*.jd.com/*` |
 | Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*` |
 | Yahoo Japan (News, Search, front page) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*` |
@@ -193,7 +193,7 @@ bun run check-build
 | Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
 | Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
-| Taobao | `https://*.taobao.com/*` |
+| Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*` |
 | JD | `https://*.jd.com/*` |
 | Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*` |
 | Yahoo Japan(News, Search, 첫 화면) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*` |
