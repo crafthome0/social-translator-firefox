@@ -79,25 +79,43 @@ describe("sites", () => {
       "https://discord.com/*",
       "https://app.notion.com/*",
       "https://*.notion.site/*",
+      "https://www.bilibili.com/*",
+      "https://t.bilibili.com/*",
+      "https://passport.bilibili.com/*",
+      "https://account.bilibili.com/*",
+      "https://space.bilibili.com/*",
       "https://www.qq.com/*",
       "https://www.rednote.com/*",
       "https://m.vk.ru/*",
+      "https://id.vk.com/*",
+      "https://id.vk.ru/*",
       "https://news.mail.ru/*",
+      "https://id.mail.ru/*",
+      "https://account.mail.ru/*",
       "https://weibo.com/*",
       "https://www.weibo.com/*",
       "https://weibo.cn/*",
       "https://www.weibo.cn/*",
       "https://m.weibo.cn/*",
+      "https://passport.weibo.com/*",
+      "https://account.weibo.com/*",
       "https://mp.weixin.qq.com/*",
       "https://tieba.baidu.com/*",
+      "https://passport.baidu.com/*",
       "https://telegra.ph/*",
       "https://www.nicovideo.jp/*",
       "https://nicovideo.jp/*",
       "https://live.nicovideo.jp/*",
+      "https://account.nicovideo.jp/*",
       "https://www.yahoo.co.jp/*",
       "https://yahoo.co.jp/*",
       "https://news.yahoo.co.jp/*",
       "https://search.yahoo.co.jp/*",
+      "https://login.yahoo.co.jp/*",
+      "https://accounts.yahoo.co.jp/*",
+      "https://www.toutiao.com/*",
+      "https://m.toutiao.com/*",
+      "https://sso.toutiao.com/*",
       "https://www.zhihu.com/*",
       "https://zhihu.com/*",
       "https://zhuanlan.zhihu.com/*",
@@ -107,6 +125,7 @@ describe("sites", () => {
       "https://*.jd.com/*",
       "https://dzen.ru/*",
       "https://www.dzen.ru/*",
+      "https://passport.yandex.ru/*",
       "https://vc.ru/*",
       "https://github.com/*",
     ]) {
@@ -125,7 +144,7 @@ describe("sites", () => {
       fileURLToPath(new URL("../src/content/platforms/sites.ts", import.meta.url)),
       "utf8",
     );
-    const adapterHosts = [...source.matchAll(/hosts:\s*\[([^\]]*)\]/g)].flatMap((match) =>
+    const adapterHosts = [...source.matchAll(/(?:accountHosts|hosts):\s*\[([^\]]*)\]/g)].flatMap((match) =>
       [...match[1]!.matchAll(/"([^"]+)"/g)].map((found) => found[1]!),
     );
     const normalize = (host: string) => host.replace(/^\./, "*.");
@@ -157,7 +176,7 @@ describe("sites", () => {
 
   test("shows Dzen, vc.ru, Taobao, JD, and GitHub with their hosts", () => {
     const expected = [
-      ["dzen", "Dzen", ["https://dzen.ru/*", "https://www.dzen.ru/*"]],
+      ["dzen", "Dzen", ["https://dzen.ru/*", "https://www.dzen.ru/*", "https://passport.yandex.ru/*"]],
       ["vcru", "vc.ru", ["https://vc.ru/*"]],
       ["taobao", "Taobao", ["https://*.taobao.com/*", "https://cashier.alipay.com/*", "https://excashier.alipay.com/*"]],
       ["jd", "JD", ["https://*.jd.com/*"]],
@@ -185,6 +204,38 @@ describe("sites", () => {
     ]);
   });
 
+  test("adds exact login and account hosts under their own site switches", () => {
+    const expected = [
+      ["bilibili", [
+        "https://www.bilibili.com/*",
+        "https://t.bilibili.com/*",
+        "https://passport.bilibili.com/*",
+        "https://account.bilibili.com/*",
+        "https://space.bilibili.com/*",
+      ]],
+      ["toutiao", ["https://www.toutiao.com/*", "https://m.toutiao.com/*", "https://sso.toutiao.com/*"]],
+      ["mailru", [
+        "https://e.mail.ru/*",
+        "https://mail.ru/*",
+        "https://news.mail.ru/*",
+        "https://id.mail.ru/*",
+        "https://account.mail.ru/*",
+      ]],
+      ["vk", [
+        "https://vk.com/*",
+        "https://m.vk.com/*",
+        "https://vk.ru/*",
+        "https://m.vk.ru/*",
+        "https://id.vk.com/*",
+        "https://id.vk.ru/*",
+      ]],
+    ] as const;
+    for (const [id, matches] of expected) {
+      expect(SITES.find((site) => site.id === id)?.matches).toEqual([...matches]);
+    }
+    expect(SITE_IDS).toHaveLength(24);
+  });
+
   test("shows Niconico, Yahoo Japan, and Zhihu with their hosts", () => {
     const niconico = SITES.find((site) => site.id === "niconico");
     expect(niconico?.label).toBe("Niconico");
@@ -192,6 +243,7 @@ describe("sites", () => {
       "https://www.nicovideo.jp/*",
       "https://nicovideo.jp/*",
       "https://live.nicovideo.jp/*",
+      "https://account.nicovideo.jp/*",
     ]);
     const yahoojapan = SITES.find((site) => site.id === "yahoojapan");
     expect(yahoojapan?.label).toBe("Yahoo Japan");
@@ -200,6 +252,8 @@ describe("sites", () => {
       "https://yahoo.co.jp/*",
       "https://news.yahoo.co.jp/*",
       "https://search.yahoo.co.jp/*",
+      "https://login.yahoo.co.jp/*",
+      "https://accounts.yahoo.co.jp/*",
     ]);
     const zhihu = SITES.find((site) => site.id === "zhihu");
     expect(zhihu?.label).toBe("Zhihu");
@@ -219,10 +273,12 @@ describe("sites", () => {
       "https://weibo.cn/*",
       "https://www.weibo.cn/*",
       "https://m.weibo.cn/*",
+      "https://passport.weibo.com/*",
+      "https://account.weibo.com/*",
     ]);
     const tieba = SITES.find((site) => site.id === "tieba");
     expect(tieba?.label).toBe("Baidu Tieba");
-    expect(tieba?.matches).toEqual(["https://tieba.baidu.com/*"]);
+    expect(tieba?.matches).toEqual(["https://tieba.baidu.com/*", "https://passport.baidu.com/*"]);
     const telegraph = SITES.find((site) => site.id === "telegraph");
     expect(telegraph?.label).toBe("Telegraph");
     expect(telegraph?.matches).toEqual(["https://telegra.ph/*"]);

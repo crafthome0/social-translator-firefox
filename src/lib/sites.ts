@@ -63,7 +63,13 @@ export const SITES: readonly SiteInfo[] = [
   {
     id: "bilibili",
     label: "bilibili",
-    matches: ["https://www.bilibili.com/*", "https://t.bilibili.com/*"],
+    matches: [
+      "https://www.bilibili.com/*",
+      "https://t.bilibili.com/*",
+      "https://passport.bilibili.com/*",
+      "https://account.bilibili.com/*",
+      "https://space.bilibili.com/*",
+    ],
     defaultEnabled: true,
   },
   {
@@ -75,7 +81,7 @@ export const SITES: readonly SiteInfo[] = [
   {
     id: "toutiao",
     label: "Toutiao",
-    matches: ["https://www.toutiao.com/*", "https://m.toutiao.com/*"],
+    matches: ["https://www.toutiao.com/*", "https://m.toutiao.com/*", "https://sso.toutiao.com/*"],
     defaultEnabled: true,
   },
   {
@@ -87,13 +93,15 @@ export const SITES: readonly SiteInfo[] = [
       "https://weibo.cn/*",
       "https://www.weibo.cn/*",
       "https://m.weibo.cn/*",
+      "https://passport.weibo.com/*",
+      "https://account.weibo.com/*",
     ],
     defaultEnabled: true,
   },
   {
     id: "tieba",
     label: "Baidu Tieba",
-    matches: ["https://tieba.baidu.com/*"],
+    matches: ["https://tieba.baidu.com/*", "https://passport.baidu.com/*"],
     defaultEnabled: true,
   },
   {
@@ -130,7 +138,12 @@ export const SITES: readonly SiteInfo[] = [
   {
     id: "niconico",
     label: "Niconico",
-    matches: ["https://www.nicovideo.jp/*", "https://nicovideo.jp/*", "https://live.nicovideo.jp/*"],
+    matches: [
+      "https://www.nicovideo.jp/*",
+      "https://nicovideo.jp/*",
+      "https://live.nicovideo.jp/*",
+      "https://account.nicovideo.jp/*",
+    ],
     defaultEnabled: true,
   },
   {
@@ -141,25 +154,40 @@ export const SITES: readonly SiteInfo[] = [
       "https://yahoo.co.jp/*",
       "https://news.yahoo.co.jp/*",
       "https://search.yahoo.co.jp/*",
+      "https://login.yahoo.co.jp/*",
+      "https://accounts.yahoo.co.jp/*",
     ],
     defaultEnabled: true,
   },
   {
     id: "mailru",
     label: "Mail.ru",
-    matches: ["https://e.mail.ru/*", "https://mail.ru/*", "https://news.mail.ru/*"],
+    matches: [
+      "https://e.mail.ru/*",
+      "https://mail.ru/*",
+      "https://news.mail.ru/*",
+      "https://id.mail.ru/*",
+      "https://account.mail.ru/*",
+    ],
     defaultEnabled: true,
   },
   {
     id: "vk",
     label: "VK",
-    matches: ["https://vk.com/*", "https://m.vk.com/*", "https://vk.ru/*", "https://m.vk.ru/*"],
+    matches: [
+      "https://vk.com/*",
+      "https://m.vk.com/*",
+      "https://vk.ru/*",
+      "https://m.vk.ru/*",
+      "https://id.vk.com/*",
+      "https://id.vk.ru/*",
+    ],
     defaultEnabled: true,
   },
   {
     id: "dzen",
     label: "Dzen",
-    matches: ["https://dzen.ru/*", "https://www.dzen.ru/*"],
+    matches: ["https://dzen.ru/*", "https://www.dzen.ru/*", "https://passport.yandex.ru/*"],
     defaultEnabled: true,
   },
   { id: "vcru", label: "vc.ru", matches: ["https://vc.ru/*"], defaultEnabled: true },

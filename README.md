@@ -85,21 +85,21 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 | Telegraph | `https://telegra.ph/*` |
 | Douyin | `https://www.douyin.com/*` |
 | Xiaohongshu | `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*` |
-| bilibili | `https://www.bilibili.com/*`, `https://t.bilibili.com/*` |
+| bilibili | `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://passport.bilibili.com/*`, `https://account.bilibili.com/*`, `https://space.bilibili.com/*` |
 | Tencent | `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*` |
-| Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*` |
-| Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*` |
-| Baidu Tieba | `https://tieba.baidu.com/*` |
+| Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://sso.toutiao.com/*` |
+| Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://passport.weibo.com/*`, `https://account.weibo.com/*` |
+| Baidu Tieba | `https://tieba.baidu.com/*`, `https://passport.baidu.com/*` |
 | Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
 | Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
 | Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*` |
 | JD | `https://*.jd.com/*` |
-| Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*` |
-| Yahoo Japan (News, Search, front page) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*` |
-| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
-| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
-| Dzen | `https://dzen.ru/*`, `https://www.dzen.ru/*` |
+| Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*`, `https://account.nicovideo.jp/*` |
+| Yahoo Japan (News, Search, front page) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*`, `https://login.yahoo.co.jp/*`, `https://accounts.yahoo.co.jp/*` |
+| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://id.mail.ru/*`, `https://account.mail.ru/*` |
+| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://id.vk.com/*`, `https://id.vk.ru/*` |
+| Dzen | `https://dzen.ru/*`, `https://www.dzen.ru/*`, `https://passport.yandex.ru/*` |
 | vc.ru | `https://vc.ru/*` |
 
 ## 한국어
@@ -185,19 +185,19 @@ bun run check-build
 | Telegraph | `https://telegra.ph/*` |
 | Douyin | `https://www.douyin.com/*` |
 | Xiaohongshu | `https://www.xiaohongshu.com/*`, `https://www.rednote.com/*` |
-| bilibili | `https://www.bilibili.com/*`, `https://t.bilibili.com/*` |
+| bilibili | `https://www.bilibili.com/*`, `https://t.bilibili.com/*`, `https://passport.bilibili.com/*`, `https://account.bilibili.com/*`, `https://space.bilibili.com/*` |
 | Tencent | `https://news.qq.com/*`, `https://new.qq.com/*`, `https://www.qq.com/*` |
-| Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*` |
-| Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*` |
-| Baidu Tieba | `https://tieba.baidu.com/*` |
+| Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://sso.toutiao.com/*` |
+| Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://passport.weibo.com/*`, `https://account.weibo.com/*` |
+| Baidu Tieba | `https://tieba.baidu.com/*`, `https://passport.baidu.com/*` |
 | Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
 | Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
 | Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*` |
 | JD | `https://*.jd.com/*` |
-| Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*` |
-| Yahoo Japan(News, Search, 첫 화면) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*` |
-| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*` |
-| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*` |
-| Dzen | `https://dzen.ru/*`, `https://www.dzen.ru/*` |
+| Niconico | `https://www.nicovideo.jp/*`, `https://nicovideo.jp/*`, `https://live.nicovideo.jp/*`, `https://account.nicovideo.jp/*` |
+| Yahoo Japan(News, Search, 첫 화면) | `https://www.yahoo.co.jp/*`, `https://yahoo.co.jp/*`, `https://news.yahoo.co.jp/*`, `https://search.yahoo.co.jp/*`, `https://login.yahoo.co.jp/*`, `https://accounts.yahoo.co.jp/*` |
+| Mail.ru | `https://e.mail.ru/*`, `https://mail.ru/*`, `https://news.mail.ru/*`, `https://id.mail.ru/*`, `https://account.mail.ru/*` |
+| VK | `https://vk.com/*`, `https://m.vk.com/*`, `https://vk.ru/*`, `https://m.vk.ru/*`, `https://id.vk.com/*`, `https://id.vk.ru/*` |
+| Dzen | `https://dzen.ru/*`, `https://www.dzen.ru/*`, `https://passport.yandex.ru/*` |
 | vc.ru | `https://vc.ru/*` |
