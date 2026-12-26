@@ -11,7 +11,7 @@ import {
 } from "./inplace";
 import { findMenus, PRESSABLE } from "./menus";
 import { isPersonal, valuePatterns } from "./personal";
-import { findRegions, isProfilePage } from "./screens";
+import { DIALOG, findRegions, isAccountPage, isProfilePage, type Region } from "./screens";
 import { keepAtEnd } from "./scroll";
 import { createOverlayReplacement, isOnScreen, renderLayer, setControls } from "./overlay";
 import { EDITOR_ATTRIBUTES, editorsIn, isBeingEdited, isEditable, isEditor, isElement } from "./safety";
@@ -32,7 +32,7 @@ import {
 import { discordAdapter } from "./platforms/discord";
 import { dismissNativeTranslation, readLangHint, sourceShown, xAdapter } from "./platforms/x";
 import { SITE_ADAPTERS } from "./platforms/sites";
-import type { PlatformAdapter, Target, TargetKind } from "./platforms/types";
+import { CONTROL, type PlatformAdapter, type Target, type TargetKind } from "./platforms/types";
 import { onCacheCleared, primeCache } from "../lib/cache";
 import { loadSettings, onSettingsChanged, type Settings } from "../lib/settings";
 
@@ -256,30 +256,43 @@ const editingObserver = new MutationObserver((records) => {
   queueScan();
 });
 
-const PRESSES = ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend", "click", "keydown", "keyup"];
+const PRESSES = ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend", "click", "keydown", "keyup", "submit"];
 
 function watchPresses(view: EventTarget): void {
-  for (const type of adapter.quoteControls === "*" ? [...PRESSES, "submit"] : PRESSES) view.addEventListener(type, lendLabels, { capture: true, passive: true });
+  for (const type of PRESSES) view.addEventListener(type, lendLabels, { capture: true, passive: true });
 }
 
-/** A page may tell its tabs apart by their words, so a press finds the ones it wrote. */
+/** A page may read its own words when it is used: which tab was pressed, what is ordered. */
 function lendLabels(event: Event): void {
   const path = event.composedPath().filter((node): node is HTMLElement => isElement(node as Node));
   const { quoteControls } = adapter;
-  if (quoteControls && ("key" in event && event.key === "r" ? !path.some(isEditable) : path.some((el) => el.matches(quoteControls)))) {
+  const key = "key" in event ? event.key : undefined;
+  const quotes = quoteControls !== undefined && quoteControls !== "*" && (key === "r" ? !path.some(isEditable) : path.some((el) => el.matches(quoteControls)));
+  // Any other key only types, as a space does in a field.
+  if (!quotes && key !== undefined && key !== "Enter" && !(key === " " && !path.some(isTyped))) return;
+
+  const pressed = path.find((el) => el.matches(PRESSABLE)) ?? path.filter((el) => getComputedStyle(el).cursor === "pointer").at(-1);
+  // A press on plain text begins or ends a selection, which writing to that text would undo.
+  const isAimed = pressed !== undefined || key !== undefined || (event.type === "click" && getSelection()?.isCollapsed !== false);
+  const sends = event.type === "submit" || (pressed?.matches(SENDS) === true && (pressed.closest(DIALOG) !== null || isAccountPage(adapter)));
+  if (quotes || sends || (quoteControls === "*" && isAimed)) {
     // It takes the words of a post, not only of its label.
     for (const ref of live.keys()) ref.deref()?.lendOriginal?.();
     return;
   }
-  if ("key" in event && event.key !== "Enter" && event.key !== " ") return;
-  const labels = [...live].flatMap(([ref, kind]) => {
-    const label = kind === "menu" ? ref.deref() : undefined;
-    return label?.isApplied() ? [label] : [];
+  const shown = [...live].flatMap(([ref, kind]) => {
+    const replacement = ref.deref();
+    return replacement?.isApplied() ? [{ replacement, body: replacement.body, isMenu: kind === "menu" }] : [];
   });
   // The whole control, wherever in it the press lands. One without a role is the nearest element with a label in it.
-  const control = path.find((el) => el.matches(PRESSABLE)) ?? path.find((el) => labels.some(({ body }) => el.contains(body)));
-  for (const label of labels) if (path.includes(label.body) || control?.contains(label.body)) label.lendOriginal?.();
+  const control = pressed ?? path.find((el) => shown.some(({ body, isMenu }) => isMenu && el.contains(body)));
+  for (const { replacement, body, isMenu } of shown) {
+    if (isMenu ? path.includes(body) || control?.contains(body) : pressed?.contains(body)) replacement.lendOriginal?.();
+  }
 }
+/** A link only leads somewhere. */
+const SENDS = `${CONTROL}, input`;
+const isTyped = (el: HTMLElement): boolean => isEditable(el) && !el.matches('input:is([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"])');
 
 function watchForEditing(root: Node): void {
   editingObserver.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: [...EDITOR_ATTRIBUTES, "class"] });
@@ -346,7 +359,10 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   const content = adapter
     .findTargets(root)
     .filter(({ body }) => !adapter.rulesEndAtAccount || regionOf(body) !== "text")
-    .map((target): Target => (adapter.watchesValues ? { ...target, region: regionOf(target.body) ?? "shop" } : target));
+    .map((target): Target => {
+      const region = contentRegion(target, regionOf(target.body));
+      return region ? { ...target, region } : target;
+    });
   const menus = only ? [] : findMenus(adapter, roots, content, (el) => isOnScreen(el, margin), growth(), regionOf);
   const stale = [...outermost(content.filter(isNear)), ...outermost(menus.filter(isNear))].filter(({ kind, container, body }) => {
     const existing = replacements.get(container);
@@ -368,6 +384,15 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
     else posts.set(post, [{ target, replacement }]);
   }
   for (const entries of posts.values()) void retranslate(entries);
+}
+
+/** Which guard a text needs that the site's own rules found. */
+function contentRegion({ kind, body }: Target, region: Region | null): Region | null {
+  if (adapter.watchesValues) return region ?? "shop";
+  if (region !== "text") return null;
+  if (!isProfilePage(adapter) || body.closest(DIALOG)) return "text";
+  // What a person shows to everybody. Whether their name is translated is a setting of its own.
+  return kind === "name" ? null : "shop";
 }
 
 /** How much longer each element is than the site made it, for the translated labels in it. */
@@ -428,9 +453,7 @@ function valueOptions({ region }: Target): { verbatim: RegExp[]; isPersonal?: (n
   const own = adapter.verbatim ? [adapter.verbatim()] : [];
   if (!region) return { verbatim: own };
   const strict = region !== "shop";
-  // A person's page is titled with their name.
-  const profile = strict && isProfilePage(adapter) ? document.title : undefined;
-  return { verbatim: [...own, ...valuePatterns(strict, profile)], isPersonal: (node) => isPersonal(node, strict, profile) };
+  return { verbatim: [...own, ...valuePatterns(strict)], isPersonal: (node) => isPersonal(node, strict) };
 }
 
 /**

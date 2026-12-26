@@ -9,7 +9,7 @@ afterEach(() => page?.close());
 
 const all = (texts: readonly string[]) => [...texts].sort();
 const text = (selector: string) => page.run<string>(`document.querySelector(${JSON.stringify(selector)}).textContent`);
-const PERSONAL = /张三丰|测试人|李小明|小明的昵称|138|浙江|西湖|文三|tb_|6222|310101|9876543210|买家秀秀/;
+const PERSONAL = /测试人|小明的昵称|138|浙江|西湖|文三|tb_|6222|310101|9876543210|买家秀秀/;
 
 const SCREENS: [name: string, url: string, html: string, sent: string[]][] = [
   ["logging in", "https://login.taobao.com/havanaone/login/login.htm",
@@ -17,7 +17,7 @@ const SCREENS: [name: string, url: string, html: string, sent: string[]][] = [
     ["密码登录", "账号名", "登录密码", "登录", "忘记密码", "请勿向他人透露验证码，谨防诈骗。"]],
   ["logging in at JD", "https://passport.jd.com/new/login.aspx",
     `<div class="login_type_tab_item">个人用户登录</div><div class="qrcode-text">手机扫码安全登录</div><div class="qrcode-desc-tip">打开<b>京东APP</b>点左上角扫一扫</div><a class="btn-img btn-entry">登录</a><p>你好，李小明，上次在此登录</p>`,
-    ["个人用户登录", "手机扫码安全登录", "打开", "京东APP", "点左上角扫一扫", "登录", "你好，", "，上次在此登录"]],
+    ["个人用户登录", "手机扫码安全登录", "打开", "京东APP", "点左上角扫一扫", "登录", "你好，李小明，上次在此登录"]],
   ["the cart", "https://cart.taobao.com/cart.htm",
     `<h2>购物车（全部 2）</h2><div class="item"><a href="//item.taobao.com/item.htm?id=1">示例水杯大容量带盖款</a><div class="sku">颜色分类：示例蓝</div><span>¥45.00</span><a class="btn-del">删除</a></div><div class="sum">合计（不含运费）</div><div class="btn-submit">结 算</div>`,
     ["购物车（全部 2）", "示例水杯大容量带盖款", "颜色分类：示例蓝", "删除", "合计（不含运费）", "结 算"]],
@@ -28,11 +28,11 @@ const SCREENS: [name: string, url: string, html: string, sent: string[]][] = [
     `<h1>收货地址</h1><ul><li>收货人：张三丰</li><li>手机号码：138****1234</li><li><b>详细地址</b><span>文三路示例大厦五层</span></li></ul>
       <div class="card"><div><span>张三丰</span><span>13800001234</span></div><p>浙江省杭州市西湖区文三路1号示例小区2栋301室</p><button>设为默认地址</button><a>修改</a></div>
       <dl><dt>联系人</dt><dd>李小明</dd></dl><p>最多可保存20个收货地址。</p>`,
-    ["收货地址", "收货人：", "手机号码：", "详细地址", "设为默认地址", "修改", "联系人", "最多可保存20个收货地址。"]],
+    ["收货地址", "收货人：", "手机号码：", "详细地址", "设为默认地址", "修改", "联系人", "最多可保存20个收货地址。", "张三丰"]],
   ["checking out", "https://trade.jd.com/shopping/order/getOrderInfo.action",
     `<h3>确认订单信息</h3><div class="consignee-item"><em>测试人</em> <em>公司</em></div><div class="tip">寄送至 浙江省 杭州市 西湖区 文三路1号 测试人 138****1234</div><div>李小明</div><label><input type="radio" name="pay" value="online">在线支付</label>
       <select><option>工作日送货</option></select><div class="notice">请在24小时内完成支付，超时订单将自动取消。</div><button id="submit"><i></i><span>提交订单</span></button>`,
-    ["确认订单信息", "公司", "寄送至", "在线支付", "请在24小时内完成支付，超时订单将自动取消。", "提交订单"]],
+    ["确认订单信息", "公司", "李小明", "寄送至", "在线支付", "请在24小时内完成支付，超时订单将自动取消。", "提交订单"]],
   ["paying", "https://cashier.alipay.com/standard/lightpay/lightPayCashier.htm",
     `<li>您好，欢迎使用支付宝付款！</li><div>账户名：小明的昵称</div><div>交易将在15分钟后关闭，请及时付款！</div><div>收款方：<span>示例小店铺</span></div><div><label>储蓄卡</label><span>6222 0000 1111 2222</span></div><div>持卡人 *三丰</div><div>身份证号：310101199001011234</div><button>确认付款</button><p>验证码已发送至138****1234，请注意查收。</p>`,
     ["您好，欢迎使用支付宝付款！", "账户名：", "交易将在15分钟后关闭，请及时付款！", "收款方：", "储蓄卡", "持卡人", "身份证号：", "确认付款", "验证码已发送至", "，请注意查收。"]],
@@ -46,7 +46,7 @@ describe("shop screens about the user are translated, except what identifies a p
       expect((await page.sent()).filter((each) => PERSONAL.test(each))).toEqual([]);
       // Again once the labels are translated and the page draws the values anew.
       await page.run(`(async () => { for (const { node } of initialTree) if (node.nodeType === 3 && /张三丰|测试人|李小明|小明的昵称|文三|示例小店铺/.test(node.data) && node.isConnected) node.replaceWith(node.data.replaceAll("번역:", "").replace(/李小明/, "李小红").replace("测试人", "测试员")); document.body.append(document.createElement("i")); ${SETTLE}${SETTLE} })()`);
-      expect((await page.sent()).filter((each) => PERSONAL.test(each) || /李小红|测试员|번역/.test(each))).toEqual([]);
+      expect((await page.sent()).filter((each) => PERSONAL.test(each) || /测试员|번역/.test(each) || (each.includes("李小红") && !sent.some((line) => line.includes("李小明"))))).toEqual([]);
       const writes = await page.run<number>(`(async () => { let count = 0; new MutationObserver((records) => (count += records.length)).observe(document.body, { subtree: true, characterData: true });
         for (let round = 0; round < 3; round += 1) { document.body.append(document.createElement("i")); await new Promise((done) => setTimeout(done, 320)); } return count; })()`);
       expect(writes).toBe(0);
@@ -100,7 +100,7 @@ describe("shop screens about the user are translated, except what identifies a p
 describe("names that only look like the shop's words, and the other way round", () => {
   test("in one line", async () => {
     page = await openPage("https://trade.jd.com/x", ["*手机号码", "必填*", "张**", "*某某", "您好，王小二", "买家：登录小能手", "订单编号：1234567890 下单时间：2026-01-02", "白色 大号", "金额", "Hi~ 欢迎来到京东"].map((line, index) => `<div id="l${index}">${line}</div>`).join("") + `<div style="clear:both">${"<br>".repeat(3)}</div>`);
-    expect(all(await page.sent())).toEqual(all(["*手机号码", "必填*", "您好，", "买家：", "订单编号：", // Its last number is kept like a counter.
+    expect(all(await page.sent())).toEqual(all(["*手机号码", "必填*", "张**", "*某某", "您好，王小二", "买家：", "订单编号：", // Its last number is kept like a counter.
       "下单时间：2026-01-", "白色 大号", "金额", "Hi~ 欢迎来到京东"]));
   });
 });

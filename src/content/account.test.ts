@@ -20,7 +20,7 @@ interface Words {
 /** One screen per language: labels, help, tabs and buttons, with personal values in every place they can stand. */
 const LANGUAGES: Record<"zh" | "ja" | "ru" | "en", Words> = {
   zh: {
-    sent: ["账号设置", "个人资料", "修改密码", "您可以在这里修改账号信息。", "昵称", "手机号", "邮箱：", "收货地址", "编辑", "订单编号：", "支付方式", "招商银行 储蓄卡", "保存", "备用验证码", "请妥善保管这些代码。", "姓名", "登录密码"],
+    sent: ["账号设置", "个人资料", "修改密码", "您可以在这里修改账号信息。", "昵称", "手机号", "邮箱：", "收货地址", "编辑", "订单编号：", "支付方式", "招商银行 储蓄卡", "保存", "备用验证码", "请妥善保管这些代码。", "姓名", "登录密码", "张三丰"], // The last has no label.
     html: `<h1>账号设置</h1><ul><li role="tab">个人资料</li><li role="tab">修改密码</li></ul><p>您可以在这里修改账号信息。</p>
       <dl><dt>昵称</dt><dd>小明同学</dd><dt>手机号</dt><dd>138 0000 1234</dd></dl><div>邮箱：tester@example.com</div>
       <div class="row"><b>收货地址</b><p>浙江省杭州市西湖区文三路1号示例小区2栋301室</p><span>张三丰</span><button>编辑</button></div><div>订单编号：2026010212345</div>
@@ -53,7 +53,7 @@ const LANGUAGES: Record<"zh" | "ja" | "ru" | "en", Words> = {
   },
 };
 const PERSONAL =
-  /小明|138|1234|tester|浙江|文三|张三丰|20260102|李小|secret|a1b2|8765|はなこ|090-|東京都|架空町|佐藤|花子|Ванечка|\+7|Москва|Вымышленная|Выдуманный|Sunny|Jane|555|Madeup|Sampleton|번역/;
+  /小明|138|1234|tester|浙江|文三|20260102|李小|secret|a1b2|8765|はなこ|090-|東京都|架空町|佐藤|花子|Ванечка|\+7|Москва|Вымышленная|Выдуманный|Sunny|Jane|555|Madeup|Sampleton|번역/;
 
 /** Where each site has such a screen, and the box it is in where the address does not say so. */
 const SCREENS: Record<string, [url: string, language: keyof typeof LANGUAGES, box?: string][]> = {
@@ -117,18 +117,18 @@ describe("on these screens", () => {
     );
   });
 
-  test("the person a profile is about keeps their name, however it is written", async () => {
+  test("the person a profile is about is translated like any text, links to other people are not", async () => {
     page = await openPage("https://vk.com/id1000001", "");
     await page.run(`(async () => { document.title = "Ваня Выдуманный"; document.body.innerHTML = '<h1><span>Ваня</span> <div>Выдуманный</div></h1><div>День рождения:</div><a href="/friends">Мои друзья</a><a href="/id1000002">Оля Другая</a><p>Родной город: Примерск</p>'; ${SETTLE} })()`);
-    expect(all(await page.sent())).toEqual(all(["День рождения:", "Мои друзья", "Родной город: Примерск"]));
+    expect(all(await page.sent())).toEqual(all(["Ваня", "Выдуманный", "День рождения:", "Мои друзья", "Родной город: Примерск"]));
   });
 
-  test("nor is the name sent inside a sentence, in whatever form", async () => {
+  test("a sentence with that name in it is not taken apart", async () => {
     for (const [url, title, html, sent] of [
-      ["https://vk.com/id1000001", "Павел Выдуманный", `<p>Павел ещё не добавил фотографии</p><a href="/wall1000001?own=1" role="tab">Посты Павла</a><a href="/gifts1000001">Подарки</a>`, ["ещё не добавил фотографии", "Посты", "Подарки"]],
-      ["https://space.bilibili.com/1", "晴天小猫的个人空间-晴天小猫个人主页-哔哩哔哩视频", `<p>晴天小猫还没有投稿视频</p>`, ["还没有投稿视频"]],
-      ["https://www.nicovideo.jp/user/1000001", "はなこ - ニコニコ", `<p>はなこさんの投稿動画</p>`, ["さんの投稿動画"]],
-      ["https://vk.com/id1000001", "Jane Sampleton | VK", `<p>Jane's photos and videos</p>`, ["photos and videos"]],
+      ["https://vk.com/id1000001", "Павел Выдуманный", `<p>Павел ещё не добавил фотографии</p><a href="/wall1000001?own=1" role="tab">Посты Павла</a><a href="/gifts1000001">Подарки</a>`, ["Павел ещё не добавил фотографии", "Посты Павла", "Подарки"]],
+      ["https://space.bilibili.com/1", "晴天小猫的个人空间-晴天小猫个人主页-哔哩哔哩视频", `<p>晴天小猫还没有投稿视频</p>`, ["晴天小猫还没有投稿视频"]],
+      ["https://www.nicovideo.jp/user/1000001", "はなこ - ニコニコ", `<p>はなこさんの投稿動画</p>`, ["はなこさんの投稿動画"]],
+      ["https://vk.com/id1000001", "Jane Sampleton | VK", `<p>Jane's photos and videos</p>`, ["Jane's photos and videos"]],
     ] as const) {
       page = await openPage(url, "");
       await page.run(`(async () => { document.title = ${JSON.stringify(title)}; document.body.innerHTML = ${JSON.stringify(html)}; ${SETTLE} })()`);
@@ -137,19 +137,19 @@ describe("on these screens", () => {
     }
   });
 
-  test("a greeting, a masked number and a token keep the value in the sentence", async () => {
+  test("a masked number, an account and a token are cut out of the sentence, a greeting is left whole", async () => {
     page = await openPage("https://vk.com/settings", [
       "Здравствуйте, Иван!", "Код отправлен на номер +7 *** ***-12-34.", "Вы вошли как tester_a", "Токен доступа: ghp_0123456789abcdefghijABCDEFGHIJ", "ID 100000001", "佐藤さん、ようこそ", "Welcome back, Jane!",
     ].map((line) => `<p>${line}</p>`).join(""));
     const sent = await page.sent();
-    expect(sent.filter((each) => /Иван|12-34|\*|tester_a|ghp_|0123|100000001|佐藤|Jane/.test(each))).toEqual([]);
-    expect(sent).toEqual(expect.arrayContaining(["Здравствуйте,", "Код отправлен на номер", "Вы вошли как", "Токен доступа:", "Welcome back,"]));
+    expect(sent.filter((each) => /12-34|\*|tester_a|ghp_|0123|100000001/.test(each))).toEqual([]);
+    expect(sent).toEqual(expect.arrayContaining(["Здравствуйте, Иван!", "Код отправлен на номер", "Вы вошли как", "Токен доступа:", "佐藤さん、ようこそ", "Welcome back, Jane!"]));
   });
 
-  test("a nickname without any label is known by its field, its picture, its box or another place it stands in", async () => {
+  test("a nickname without any label is known by the field it is in, and by nothing else", async () => {
     page = await openPage("https://www.zhihu.com/settings/account", `<header><button><img alt="" src="data:,"><span>晴天小猫</span></button><div class="AppHeader-userInfo"><a href="/x"><b>雨天小狗</b></a></div></header>
       <nav><a>账号安全</a><a>海边的风</a></nav><label>简介名称</label><input value="海边的风"><p>海边的风</p><p>晴天小猫</p>`);
-    expect(all(await page.sent())).toEqual(all(["账号安全", "简介名称"]));
+    expect(all(await page.sent())).toEqual(all(["账号安全", "简介名称", "晴天小猫", "雨天小狗"]));
   });
 
   test("beside documents and mail they are changed in place, not listed in the panel", async () => {
@@ -161,7 +161,7 @@ describe("on these screens", () => {
   test("the tabs of a person's page are read, links to other people are not", async () => {
     page = await openPage("https://www.nicovideo.jp/user/1000001", "");
     await page.run(`(async () => { document.title = "架空さん - ニコニコ"; document.body.innerHTML = '<a href="/user/1000001">架空</a><nav><a href="/user/1000001/mylist">マイリスト</a><a href="/user/1000001/video">動画・シリーズ</a><a href="/user/1000002">別の人物</a></nav>'; ${SETTLE} })()`);
-    expect(all(await page.sent())).toEqual(all(["マイリスト", "動画・シリーズ"]));
+    expect(all(await page.sent())).toEqual(all(["架空", "マイリスト", "動画・シリーズ"]));
   });
 
   test("documents, folders and conversations keep their names", async () => {

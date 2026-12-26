@@ -148,7 +148,7 @@ function leadsToPrivate(link: HTMLElement | null, adapter: PlatformAdapter): boo
   );
 }
 
-export function isPerson(owner: HTMLElement): boolean {
+function isPerson(owner: HTMLElement): boolean {
   const control = owner.closest<HTMLElement>(PRESSABLE);
   const end = control ?? owner.parentElement;
   for (let el: HTMLElement | null = owner; el; el = el === end ? null : el.parentElement) if (el.matches(PERSON)) return true;

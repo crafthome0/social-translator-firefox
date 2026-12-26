@@ -20,7 +20,7 @@ const CODES: readonly RegExp[] = [
 const PLAIN_CODE =
   /(?<=(?<!\b(?:source|error|status|zip|postal|area|country|exit) )\bcode(?: is|\s*[:：])\s*|(?<!\p{L})код\s*[:：—-]?\s*)(?=[a-z]*\d)[a-z\d]{3,10}(?:[ -]\d{3,4})?(?![\w-])/giu;
 
-const BACKUP_WORD = /back-?up codes?|recovery codes?|백업 ?코드|복구 ?코드|备用码|恢复码|備用碼|резервн\p{L}* код/iu;
+const BACKUP_WORD = /back-?up codes?|recovery codes?|백업 ?코드|복구 ?코드|备用码|恢复码|備用碼|(?:バックアップ|リカバリー?) ?コード|резервн\p{L}* код/iu;
 const BACKUP_CODE = /(?<![\w-])[a-z0-9]{4,5}[ -][a-z0-9]{4,5}(?![\w-])/gi;
 
 const PHONE_WORD = /전화|연락처|휴대폰|\b(?:phone|mobile|tel|call)\b|电话|手机|微信|電話|携帯|(?<!\p{L})тел/iu;
@@ -75,11 +75,18 @@ export interface Piece {
   secret: boolean;
 }
 
-/** `verbatim` is what a site keeps as it is, such as file names. */
-export function splitSecrets(line: string, verbatim: readonly RegExp[] = []): Piece[] {
-  if (LONE_PASSWORD.test(line.trim()) || isCodeList(line.trim())) return [{ text: line, secret: true }];
+/** One word with its counter, which could also be read as a password or a code: `Issues(12)`, `posts 1234`. */
+const COUNTED_WORD = /^[a-z]+(?:\s*[(\[][\d.,]+[kKmM]?\+?[)\]]|\s+[\d.,]+)$/i;
 
-  const spans: [start: number, end: number][] = [];
+/**
+ * `verbatim` is what a site keeps as it is, such as file names. With `isLabel` the counter and
+ * shortcut of a control are kept as well. They are found in the same line as the secrets, never
+ * before them: without its last digits a card number no longer looks like one.
+ */
+export function splitSecrets(line: string, verbatim: readonly RegExp[] = [], isLabel = false): Piece[] {
+  if (!(isLabel && COUNTED_WORD.test(line.trim())) && (LONE_PASSWORD.test(line.trim()) || isCodeList(line.trim()))) return [{ text: line, secret: true }];
+
+  const spans: [start: number, end: number][] = isLabel ? badgesIn(line) : [];
   const cut = (pattern: RegExp): void => {
     for (const match of line.matchAll(pattern)) spans.push([match.index, match.index + match[0].length]);
   };
@@ -116,14 +123,9 @@ const TRAILING_BADGE = new RegExp(String.raw`(?:\s*[(（[]\s*${COUNT}\s*[)）\]]
 const LEADING_BADGE = new RegExp(String.raw`^\s*${COUNT}(?:\s+|$)`, "u");
 const SHORTCUT = /\s*(?:(?:(?:Ctrl|Control|Alt|Option|Shift|Cmd|Command|Meta)\s*\+\s*)+\S+|[⌘⇧⌥⌃]+\s*\S*|[(（][A-Z][)）])\s*$/;
 
-/** A control's label apart from its counter and keyboard shortcut, which stay as they are. */
-export function splitBadge(line: string): Piece[] {
+function badgesIn(line: string): [start: number, end: number][] {
   const start = LEADING_BADGE.exec(line)?.[0].length ?? 0;
   const rest = line.slice(start);
   const end = start + (SHORTCUT.exec(rest)?.index ?? TRAILING_BADGE.exec(rest)?.index ?? rest.length);
-  return [
-    { text: line.slice(0, start), secret: true },
-    { text: line.slice(start, end), secret: false },
-    { text: line.slice(end), secret: true },
-  ].filter(({ text }) => text !== "");
+  return [[0, start], [end, line.length]];
 }

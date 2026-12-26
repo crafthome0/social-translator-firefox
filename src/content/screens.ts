@@ -21,7 +21,7 @@ export function isProfilePage(adapter: PlatformAdapter): boolean {
   return /^space\./.test(hostname) || PROFILE_PATH.test(pathname + search) || /^\/(?:id\d+|home\/main)/.test(pathname) || adapter.hasProfileAt?.(pathname) === true;
 }
 
-function isAccountPage(adapter: PlatformAdapter): boolean {
+export function isAccountPage(adapter: PlatformAdapter): boolean {
   const { hostname, pathname } = here();
   if (adapter.accountPages) return adapter.accountPages.test(hostname + pathname) || adapter.accountTitles?.test(document.title) === true;
   return HOST.test(hostname) || PATH.test(pathname) || OWN_PROFILE.test(pathname) || isProfilePage(adapter);
@@ -35,11 +35,11 @@ const TOPIC =
 /** Longer than this, a heading is a headline about such things and not the name of the screen. */
 const MAX_NAME = 32;
 const MAX_PAGE_NAME = 24;
-const DIALOG = '[role="dialog"], dialog, form, [class*="modal" i]';
+export const DIALOG = '[role="dialog"], dialog, form, [class*="modal" i]';
 /** Boxes for the account among the site's own menus. Only their labels are read. */
 const MENU = ["account", "payment", "billing", "address", "checkout", "username", "user-name", "user_name", "nickname", "history"].map((word) => `[class*="${word}" i]`).join(", ");
 
-/** `text`: everything is read. `labels`: only controls are. `shop`: as usual, but values are looked for. */
+/** `text`: everything is read. `labels`: only controls are. `shop`: public text, as in a shop or on a profile, where only plain values are kept back. */
 export type Region = "text" | "labels" | "shop";
 
 /** Built once per scan, because it looks through the whole page. */

@@ -1,15 +1,15 @@
 import { originalOf } from "./inplace";
-import { isPerson } from "./menus";
 import { CONTROL } from "./platforms/types";
 import { isElement } from "./safety";
 
 /**
- * What identifies a person on the screens in `screens.ts`: their name, account, e-mail,
- * phone, address, card, order and codes. Such a text is neither sent nor changed.
+ * What identifies a person on the screens in `screens.ts`: codes and keys, card and account
+ * numbers, phones, e-mails, and whatever a label says is a name, an address, an account or an
+ * order. Such a text is neither sent nor changed.
  *
- * Nearly all of those screens need an account, so their markup is not known. Values are told in
- * ways that do not depend on it: by the label in front of them or above their column, by their
- * shape, and by standing beside a phone number or an address. In doubt a text stays as it is.
+ * Nearly all of those screens need an account, so their markup is not known: a value is told by
+ * its label or by a shape nothing else has. In doubt a text is translated. One that merely looks
+ * like a name or a place can as well be a product, a menu or a headline.
  */
 
 // --- The words such screens use themselves, which no value is made of ---
@@ -36,7 +36,7 @@ const RU =
   "войти войд вход вошл выйти выйд выход регистр аккаунт профил настройк парол телефон номер почт электронн адрес имя имен фамили логин смен измен редакт удал добав сохран отмен подтверд код уведомл приватн конфиденц безопасн " +
   "оплат оплач платеж платёж банковск карт кредитн заказ достав получател истор подпис друз друг сообщен сообществ групп фото видео музык новост общ язык тем помощ поддержк показ скры продолж далее назад закр выбер выбра управл устройств сесси " +
   "привяз восстанов забыл информац данн день рожд город страниц загруз обзор главн раздел статус основн личн баланс бонус куп корзин чек возврат способ черн чёрн спис закладк все всё новый новая новое резервн двухфактор провер отправ получ создат созда " +
-  "публик запис стен подробн ещё еще поиск мои мой моя моё мое ваш польз введ укаж включ отключ доступ прав пост подар приложен браузер альбом клип услови правил мир".split(" ").join(" ");
+  "публик запис стен подробн ещё еще поиск мои мой моя моё мое ваш польз введ укаж включ отключ доступ прав пост подар приложен браузер альбом клип услови правил мир обновл".split(" ").join(" ");
 const RU_STEMS = RU.split(" ");
 const RU_STOP = new Set("и в во на с со по для не из о об за к от до или а вы вас вам я мне это как при без под".split(" "));
 
@@ -49,22 +49,56 @@ const EN = new Set(
 );
 const EN_STOP = new Set("a an the to of in on for and or your my is are you we with by from this it at be can will not".split(" "));
 
-/** Whether a text is mostly the site's own wording. A value beside a label never is. */
+const isCjk = (text: string): boolean => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
+/** With the digits in them, so that a code does not fall apart into words such as "a". */
+const wordsIn = (text: string): string[] => (text.match(/[\p{L}\d][\p{L}\d'’-]*/gu) ?? []).filter((word) => /\p{L}/u.test(word));
+const isStop = (word: string): boolean => RU_STOP.has(word) || EN_STOP.has(word);
+const isListed = (word: string): boolean => EN.has(word) || EN.has(word.replace(/s$/, "")) || RU_STEMS.some((stem) => word.startsWith(stem));
+
+/** Whether a text is mostly the site's own wording. */
 function isWording(text: string): boolean {
-  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) {
+  if (isCjk(text)) {
     const letters = text.replace(CJK_FILLER, "");
     return letters.replace(CJK_WORD, "").length * 5 <= letters.length * 2;
   }
-  const words = (text.toLowerCase().match(/\p{L}[\p{L}'’-]*/gu) ?? []).filter((word) => !RU_STOP.has(word) && !EN_STOP.has(word));
-  const known = words.filter((word) => EN.has(word) || EN.has(word.replace(/s$/, "")) || RU_STEMS.some((stem) => word.startsWith(stem)));
-  return known.length * 2 >= words.length;
+  const words = wordsIn(text.toLowerCase()).filter((word) => !isStop(word));
+  return words.filter(isListed).length * 2 >= words.length;
 }
 
 /** Help and notices. What follows a label can be long as well, but does not end like this. */
 const isSentence = (text: string): boolean => (text.length >= 12 && /[.。!！?？…]$/.test(text)) || text.length > 100;
 
+/**
+ * Whether a text behind a label is the site's own after all, such as "Edit" or what the value is
+ * for. Stricter than the two above, because "David Page" and "New York" hold such words too.
+ */
+function isNotice(text: string, label?: Text): boolean {
+  if (CERTAIN.test(text) || /\d{5}/.test(text)) return false;
+  // Nobody shows a password. A heading may name a section, with its first text below.
+  const isSecret = label !== undefined && IS_SECRET_LABEL.test(originalOf(label));
+  const isHeading = label?.parentElement?.closest('h1, h2, h3, h4, h5, h6, [role="heading"]') != null;
+  if (isCjk(text)) {
+    const hasWord = text.search(CJK_WORD) >= 0;
+    if (isWording(text) || (isHeading && text.length > 6)) return true;
+    return (isSentence(text) && (hasWord || /[的您请可会将不]|ください|です|ます/.test(text))) || (isSecret && hasWord && !/\s/.test(text));
+  }
+  const words = wordsIn(text);
+  const unknown = words.filter((word) => !isStop(word.toLowerCase()) && !isListed(word.toLowerCase()));
+  if (unknown.length === 0) return words.length > 0;
+  const isLower = (word: string): boolean => /^\p{Ll}/u.test(word);
+  if (isSentence(text) && words.filter(isLower).length * 2 >= words.length) return true;
+  // Only the first word of a sentence is in capitals. Every part of a name is.
+  if (words.length < 2 || isLower(words[0]!)) return false;
+  return words.length > 2 || isHeading ? words.slice(1).every(isLower) : unknown.every(isLower);
+}
+
 // --- Labels ---
 
+/** Labels of what gives access, which nobody else may see. */
+const SECRET_LABEL =
+  "密码|口令|密钥|令牌|(?:备用|恢复)(?:验证)?码|验证码|パスワード|シークレット(?:キー)?|セットアップ ?キー|秘密鍵|トークン|(?:バックアップ|リカバリー?|認証|確認) ?コード|비밀 ?번호|비밀 ?키|토큰|(?:백업|복구|인증) ?코드|" +
+  "(?<![\\p{L}\\d])(?:password|passphrase|(?:client |shared )?secret(?: key)?|(?:set-?up|two-factor|2fa|api|access|private|manual entry|recovery) key|(?:access |api |auth |bearer )?token|(?:back-?up|recovery|verification) codes?|" +
+  "пароль|токен|(?:секретн\\p{L}+ )?ключ(?: настройки| доступа| api)?|резервн\\p{L}+ код\\p{L}*|код подтверждения)(?!\\p{L})";
 const CJK_LABEL =
   "收货人(?:姓名)?|收件人(?:姓名)?|寄件人|联系人|持卡人|购买人|买家(?:昵称|姓名)?|[付收]款[方人]|对方(?:账[号户])?|(?:真实)?姓名|昵称|会员名|用户名|登录名|(?:淘宝|京东|支付宝|会员|登录|付款|收款)?[账帐][号户]名?|" +
   "(?:收货|收件|配送|详细|送货)?地址|所在地区|邮政编码|邮编|(?:联系)?(?:电话|方式)|手机(?:号码?)?|(?:电子)?邮箱(?:地址)?|(?:银行)?卡号|(?:身份证|证件)(?:号码?)?|(?:订单|交易|运单|快递单|物流单|流水|支付单)(?:编?号)|发票抬头|税号|生日|出生日期|" +
@@ -72,171 +106,178 @@ const CJK_LABEL =
   "이름|성명|닉네임|별명|사용자 ?이름|아이디|이메일(?: ?주소)?|전화번호|휴대폰(?: ?번호)?|(?:배송 ?)?주소|받는 ?(?:사람|분)|카드 ?번호|계좌 ?번호|주문 ?번호|생년월일";
 const ALPHA_LABEL =
   "(?:your )?(?:(?:full|first|last|middle|family|given|legal|display|user|account|real|billing|profile)[ -]?)?name|username|nickname|login|account id|user id|(?:primary |backup |billing )?e-?mail(?: address)?|(?:mobile |phone |contact )?(?:phone|number)|" +
-  "(?:(?:shipping|delivery|billing|home|street|postal|mailing) )?address(?: line \\d)?|ship(?:ping)? to|recipient|street|zip(?: code)?|postal code|card number|account number|order (?:number|id|no\\.?)|tracking number|date of birth|birth ?day|signed in as|" +
+  "(?:(?:shipping|delivery|billing|home|street|postal|mailing) )?address(?: line \\d)?|ship(?:ping)? to|bill(?:ed|ing) to|recipient|payee|beneficiary|pa(?:id|y) to|street|zip(?: code)?|postal code|card number|account number|order (?:number|id|no\\.?)|tracking number|date of birth|birth ?day|signed in as|" +
   "имя(?: и фамилия| пользователя| получателя)?|фамилия(?: и имя|, имя, отчество)?|отчество|ф\\.?и\\.?о\\.?|логин|никнейм|псевдоним|короткое имя|(?:номер )?(?:мобильн\\p{L}+ )?телефон\\p{L}*|(?:электронная )?почта|электронный адрес|адрес(?: доставки| электронной почты| проживания| страницы)?|получатель|индекс|почтовый индекс|" +
   "номер (?:карты|сч[её]та|заказа|отправления|паспорта)|паспорт|дата рождения|день рождения";
-const LABEL = `(?:${CJK_LABEL}|(?<![\\p{L}\\d])(?:${ALPHA_LABEL})(?!\\p{L}))`;
+const LABEL = `(?:${SECRET_LABEL}|${CJK_LABEL}|(?<![\\p{L}\\d])(?:${ALPHA_LABEL})(?!\\p{L}))`;
 /** The ones that need no colon, because they are used for nothing else. */
 const CERTAIN_LABEL = "收货人|收件人|联系人|持卡人|真实姓名|寄送至|送至|配送至|寄往|付款给|转账给|收款人|订单号|订单编号|运单号|卡号";
 const IS_LABEL = new RegExp(String.raw`^[*\s]*${LABEL}[\s*]*(?:[(（][^)）]*[)）])?\s*[:：]?\s*$|${LABEL}\s*[:：]\s*$`, "iu");
+const IS_SECRET_LABEL = new RegExp(SECRET_LABEL, "iu");
 const STARTS_WITH_LABEL = new RegExp(String.raw`^[*\s]*(?:${LABEL}\s*[:：]|(?:${CERTAIN_LABEL})\s)`, "iu");
 
 // --- Shapes ---
 
 const HAN = String.raw`\p{Script=Han}`;
+/** Only down to the house: a city or a street alone is news, a shop or a trip. */
 const ADDRESS = [
-  `${HAN}{2,7}(?:省|自治区|市)\\s*${HAN}{1,8}(?:市|区|區|县|縣|自治州|旗)`,
-  `(?:路|街|道|巷|弄|村|镇|乡|小区|花园|大厦|公寓)[${HAN}\\w-]{0,12}(?:\\d+|[一二三四五六七八九十百]+)\\s*(?:号|號|弄|栋|幢|座|单元|室|楼|樓|层)`,
-  String.raw`\d+\s*(?:栋|幢|单元|号楼)\s*\d*`,
-  String.raw`〒\s*\d{3}-?\d{4}`,
-  `(?:東京都|北海道|(?:京都|大阪)府|${HAN}{2,3}県)\\s*${HAN}{1,8}?[市区町村郡]`,
-  String.raw`(?:(?<!\p{L})(?:г|гор|ул|пер|пр-т|просп|обл|д|дом|кв|корп|стр)\.?\s+[\p{Lu}\d][^\n]*){2}`,
-  String.raw`(?<!\p{L})(?:улица|проспект|переулок|шоссе|бульвар)\s+\p{Lu}`,
-  String.raw`(?<!\d)\d{1,5}[A-Za-z]?\s+(?:[A-Z][\w'’.-]*\s+){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Square|Sq)(?!\p{L})`,
+  `(?:${HAN}{2,7}(?:省|自治区|市|区|區|县|縣|州|旗|镇|乡)\\s*){0,4}${HAN}{0,8}(?:路|街|道|巷|弄|村|镇|乡|小区|花园|大厦|公寓)[${HAN}\\w-]{0,12}\\d+\\s*(?:号|號|弄|栋|幢|座|单元|室)[${HAN}\\w -]*`,
+  String.raw`\d+\s*(?:栋|幢|号楼)\s*\d+\S*`,
+  String.raw`〒\s*\d{3}-?\d{4}[^\n]*`,
+  `(?:東京都|北海道|(?:京都|大阪)府|${HAN}{2,3}県)\\s*${HAN}{1,8}?[市区町村郡][^\\n、。\\d]{0,12}\\d+(?:[-－‐−]|丁目|番)[^\\n、。]*`,
+  String.raw`(?=[^\n]*\d)(?:(?<!\p{L})(?:(?:г|гор|ул|пер|просп|обл|д|дом|кв|корп|стр)\.|пр-т)\s*[\p{Lu}\d][^\n]*?(?=[,;]|$|\s\p{Ll}+\.)[,;]?\s*){2,}`,
+  String.raw`(?<!\d)\d{1,5}[A-Za-z]?\s+(?:[A-Z][\w'’.-]*\s+){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Square|Sq)\.?(?:,\s*[A-Z\d][\w .-]*)+`,
 ].join("|");
 const MOBILE = String.raw`(?<!\d)(?:\+?86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)`;
 const PHONE = String.raw`${MOBILE}|\+\d[\d ()-]{7,}\d|(?<!\d)0\d{1,4}-\d{2,4}-\d{3,4}(?!\d)|(?<!\d)8 ?\(?\d{3}\)? ?\d{3}[ -]?\d{2}[ -]?\d{2}(?!\d)`;
-/** `138****1234`, `+7 *** **-12-34`, `a***@x.com`, `•••• 1234`, and names such as `*某某`; but not the star of a required field. */
+/** `138****1234`, `+7 *** **-12-34`, `a***@x.com`, `•••• 1234`; but not the star of a required field. */
 const MASKED = [
   String.raw`\+?[\d ()-]*\*{2,}[\d*() -]*\d+`,
-  String.raw`[\w@.-]*\*{2,}[\w@.*-]*`,
+  String.raw`[\w.-]*\*{2,}[\w.*-]*@[\w.*-]+`,
   String.raw`[•·●]{2,}\s*\d*`,
-  `(?<!${HAN})${HAN}?\\*+(?!${CJK})${HAN}{1,2}(?!${HAN})`,
-  `^\\s*(?!${CJK})${HAN}{1,2}\\*+\\s*$`,
 ].join("|");
-const SOMEBODY = new RegExp(`${ADDRESS}|${PHONE}|\\d{3}\\*{3,}\\d{2,}`, "u");
-/** Backup codes and keys: groups of letters and digits, or of capitals. */
-const CODES = /^(?=.*(?:\d|[A-Z]{3}))(?:[A-Za-z\d]{3,}|[A-Z\d]{3,})(?:[ -][A-Za-z\d]{3,})+$/;
-
-const ZH_SURNAME =
-  "王李张張刘劉陈陳杨楊黄黃赵趙吴吳周徐孙孫马馬朱胡郭何林罗羅郑鄭梁谢謝宋唐许許韩韓冯馮邓鄧曹彭曾萧蕭肖田董袁潘于蒋蔣蔡余杜叶葉程苏蘇魏吕呂丁任沈姚卢盧姜崔钟鍾谭譚陆陸汪范石廖贾賈夏韦韋付傅邹鄒孟熊秦邱江尹薛闫段雷侯龙龍史陶黎贺賀顾顧毛郝龚龔邵万萬钱錢严嚴覃武戴莫孔向汤湯";
-const JA_SURNAME = "佐藤|鈴木|高橋|田中|伊藤|渡辺|渡邊|山本|中村|小林|加藤|吉田|山田|佐々木|山口|松本|井上|木村|斎藤|斉藤|清水|山崎|阿部|池田|橋本|山下|石川|中島|前田|藤田|小川|後藤|岡田|長谷川|村上|近藤|石井|坂本|遠藤|青木|藤井|西村|福田|太田|三浦|岡本|松田|中野|原田|小野|田村|竹内|金子|和田|中山|石田|上田|森田";
-/** Only where nothing else is likely: a short word in a plain element, not in a link or button. */
-const LIKELY_NAME = new RegExp(`^[${ZH_SURNAME}]${HAN}{1,3}$|^(?:${JA_SURNAME})[${HAN}\\p{Script=Hiragana}\\p{Script=Katakana}]{1,4}$`, "u");
-/** Two words in capitals, or two short words in Chinese characters or katakana. */
-const FULL_NAME = new RegExp(
-  `^(?:${JA_SURNAME})[ 　][${HAN}\\p{Script=Hiragana}]{1,4}$|^[\\p{Script=Katakana}ー]+[ 　][\\p{Script=Katakana}ー]+$|^[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?(?: [А-ЯЁ][а-яё]+){1,2}$|^[A-Z][a-z'’-]+(?: [A-Z]\\.?)?(?: [A-Z][a-z'’-]+){1,2}$`,
-  "u",
-);
-
-/** Two short words in Chinese characters are a name in Japanese. In Chinese they can be a colour and a size. */
-const isJapaneseName = (text: string): boolean =>
-  /^\p{Script=Han}{1,4}[ 　]\p{Script=Han}{1,4}$/u.test(text) && (/^ja/i.test(document.documentElement.lang) || new URL(location.href).hostname.endsWith(".jp"));
+const CERTAIN = new RegExp(`${ADDRESS}|${PHONE}|${MASKED}`, "u");
+/** Backup codes and keys standing alone: groups of one length and one case, letters and digits mixed. */
+function isCodes(text: string): boolean {
+  if (!/^(?:[a-z\d]{4,}(?:[ -][a-z\d]{4,})+|[A-Z\d]{4,}(?:[ -][A-Z\d]{4,})+)$/.test(text)) return false;
+  const groups = text.split(/[ -]/);
+  return (
+    groups.every(({ length }) => length === groups[0]!.length) &&
+    groups.some((group) => /[a-z]/i.test(group) && /\d/.test(group)) &&
+    groups.filter((group) => /\d/.test(group)).length * 2 >= groups.length
+  );
+}
 
 // --- Values inside a text that says more than that ---
 
+/** What to put in, instead of what is in. */
+const INSTRUCTION = String.raw`请|請|输入|輸入|入力|(?:enter|use|choose|must|at least|введите|укажите|придумайте|не менее)\s`;
 const AFTER_LABEL = new RegExp(
   [
     // Up to the next label.
-    String.raw`(?<=${LABEL}\s*[:：]\s*)[^\s:：](?:(?!\s+\S{1,8}[:：]).)*`,
+    String.raw`(?<=${LABEL}\s*[:：]\s*)(?!${INSTRUCTION})[^\s:：](?:(?!\s+\S{1,8}[:：]).)*`,
     String.raw`(?<=(?:^|[\s,，;；])(?:${CERTAIN_LABEL})\s+)(?!${CJK})\S.*`,
-    // Who is greeted, or logged in.
-    String.raw`(?<=(?:hi|hello|welcome back|здравствуйте|привет|с возвращением|добро пожаловать)\s*[,，~～!！]?\s*)(?!${CJK}|to |and |в |на |во )(?<!\p{L})[\p{L}\d_*-]+(?=\s*(?:[,，.。!！~]|$))`,
-    String.raw`(?<=(?:您好|你好|欢迎回来|hi)\s*[,，~～!！]\s*|尊敬的\s*)(?!${CJK}|顾客|客户)[\p{L}\d_*-]+`,
+    // Whoever is paid may be named after a shop. Longer than this, it is a rule about paying.
+    String.raw`(?<=(?:付款|转账|支付|汇款)给\s*)(?!您|你|我|他|她|商家|卖家|对方|好友|平台)[^\s，。！？,!?][^，。！？,!?]{0,23}(?=$|[，。！？,!?])`,
+    // Who is logged in.
     String.raw`(?<=(?:signed in as|logged in as|вошли как|登录(?:账号|用户)为?)\s*[:：]?\s*)\S+`,
-    String.raw`(?<!\p{L})(?!お客|皆|みな|ユーザー|会員)[^\s、。,，!！]{1,16}(?=(?:さん|様)(?:[、。,\s!！]|$))`,
-    String.raw`(?<=(?<![\p{L}\d])(?:u?id|№|no\.)\s*[:：]?\s*)[\w-]*\d[\w-]*`,
-    String.raw`(?<=(?:尾号|下\d桁|ending in|\*)\s*)\d{3,4}|(?<=[(（]\s*)\d{4}(?=\s*[)）])`,
+    String.raw`(?<=(?<![\p{L}\d])(?:u?id|№|no\.)\s*[:：]?\s*)(?=(?:[\w-]*\d){4})[\w-]+`,
+    String.raw`(?<=(?:尾号|下\d桁|ending in|\*)\s*)\d{3,4}|(?<=(?:卡|カード|카드|card|карт\p{L}*)\s*[(（]\s*)\d{4}(?=\s*[)）])`,
   ].join("|"),
   "giu",
 );
+/** Whoever is paid or logged in, told from the rest of the sentence by the capitals. */
+const NAMED =
+  /(?<=(?:(?:[Pp]ayment|[Tt]ransfer) to|(?:[Ss]igned|[Ll]ogged) in as:?|[Вв]ошли как:?)\s*)\p{Lu}[\p{L}'’-]*(?: \p{Lu}[\p{L}'’.-]*){1,3}(?=\s*(?:[,.!~]|$))/gu;
 const VALUES = [
-  // A line that is an address, or hardly more than a name with a number.
-  String.raw`^(?!\s*(?:${CJK_LABEL}|${CERTAIN_LABEL})[\s:：])(?!\s*\p{L}[\p{L} ]*[:：]).*(?:${ADDRESS}).*$`,
-  String.raw`^(?!\s*(?:${CJK_LABEL}|${CERTAIN_LABEL}))\P{L}*\p{L}{1,4}\P{L}*(?:${MOBILE}|\d{3}\*{3,}\d{2,})\P{L}*$`,
+  ADDRESS,
   MASKED,
   PHONE,
-  // Numbers of orders, parcels, cards, papers and accounts.
-  String.raw`(?<![\d.,])\d{5,}[Xx]?(?![\d.])`,
-  String.raw`(?<!\w)(?=[A-Z]*\d)[A-Z\d]{10,}(?!\w)`,
+  // Numbers of cards, accounts, papers and orders. A shorter one may count something.
+  String.raw`(?<![\d.,])\d{12,}[Xx]?(?![\d.])`,
+  String.raw`(?<!\w)(?=(?:[A-Z]*\d){8})[A-Z\d]{10,}(?!\w)`,
   String.raw`(?<!\d)\d{4}(?: \d{4}){2,}(?: \d{1,4})?(?!\d)`,
+  // The key of a two-factor app.
+  String.raw`(?<!\w)(?=[A-Z ]*[2-7])[A-Z2-7]{4}(?:[ -][A-Z2-7]{4}){2,}(?!\w)|(?<!\w)(?=[a-z ]*[2-7])[a-z2-7]{4}(?:[ -][a-z2-7]{4}){3,}(?!\w)`,
   String.raw`(?<![\w@])@[\w.]{2,}`,
 ];
 /** An amount to pay must read exactly as the site wrote it. Elsewhere a price belongs to its sentence. */
+const CURRENCY = "CNY|RMB|USD|JPY|EUR|GBP|KRW|RUB|HKD|TWD";
+const SIGN = "[-−–+]?";
 const AMOUNT = [
-  String.raw`(?:[¥￥$€£₽]|CNY|RMB|USD)\s*-?\d[\d,]*(?:\.\d+)?`,
-  String.raw`-?\d[\d,.]*(?:\s\d{3})*(?:[.,]\d+)?\s*(?:[元圆円€₽]|руб\.?(?!\p{L}))`,
-  String.raw`(?<![\d.])\d[\d,]*\.\d{2}(?![\d.])|^\s*[元圆円]\s*$`,
+  String.raw`${SIGN}(?:(?:US|HK|NT)?\$|[¥￥€£₽₩]|(?<!\p{L})(?:${CURRENCY}))\s*${SIGN}\d[\d,]*(?:\.\d+)?(?:\s*(?:${CURRENCY})(?!\p{L}))?`,
+  String.raw`${SIGN}\d[\d,.]*(?:\s\d{3})*(?:[.,]\d+)?\s*(?:[万萬億亿만]?[元圆円원]|[€₽₩]|(?:${CURRENCY}|руб\.?|р\.?)(?!\p{L}))`,
+  String.raw`(?<![\d.])${SIGN}\d[\d,]*\.\d{2}(?![\d.])|^\s*(?:[元圆円원]|руб\.?|р\.)\s*$`,
 ];
 const VALUE = new RegExp(VALUES.join("|"), "gu");
 const VALUE_OR_AMOUNT = new RegExp([...AMOUNT, ...VALUES].join("|"), "gu");
 
 /** The parts of a line to cut out before it is sent. `strict` is for the screens themselves. */
-export function valuePatterns(strict: boolean, profile?: string): RegExp[] {
-  const name = profile === undefined ? null : nameIn(profile);
-  return [AFTER_LABEL, strict ? VALUE_OR_AMOUNT : VALUE, ...(name ? [name] : [])];
-}
-
-/** The person a page is titled after, wherever a sentence names them. Russian names change their endings. */
-function nameIn(title: string): RegExp | null {
-  const name = (/^[^|–—·_(（]+?(?= - |[|–—·_(（-]|$)/u.exec(title)?.[0] ?? "").replace(/^@|\s*(?:さん|的(?:个人(?:空间|主页)|主页|微博|贴吧)).*$/gu, "").trim();
-  if (name.length < 2 || name.length > 40) return null;
-  const words = (/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(name) ? [name] : name.split(/\s+/)).filter((word) => word.length > 1 && !isWording(word));
-  if (words.length === 0 || words.length > 4) return null;
-  const forms = words.map((word) => {
-    const plain = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (/^[А-ЯЁа-яё-]+$/.test(word)) return `(?<!\\p{L})${word.slice(0, Math.max(3, word.length - 2))}\\p{L}{0,4}(?!\\p{L})`;
-    return /^[\p{Script=Latin}'’-]+$/u.test(word) ? `(?<!\\p{L})${plain}(?:['’]s)?(?!\\p{L})` : plain;
-  });
-  return new RegExp(forms.join("|"), "gu");
+export function valuePatterns(strict: boolean): RegExp[] {
+  return [AFTER_LABEL, NAMED, strict ? VALUE_OR_AMOUNT : VALUE];
 }
 
 // --- Whole texts ---
 
-/** Boxes for the person's name, address or numbers. Only the site's own wording in them is read. */
-const PERSONAL_BOX = [
-  ...("nick username user-name user_name receiver consignee recipient address addr- idcard card-no cardno card_no order-id orderid order-no orderno payer realname logon-id logonid " +
-    "account-name account_name accountname account-menu account-info display-name displayname screen-name")
+/** Elements a site names after the one value in them. */
+const VALUE_BOX = [
+  ..."nick payer-name payername username user-name user_name receiver consignee realname idcard card-no cardno card_no order-id orderid order-no orderno logon-id logonid account-name account_name accountname"
     .split(" ")
     .map((word) => `[class*="${word}" i]`),
-  '.site-nav-login, .member-bd, .J_UserMemberWrap, .user_info, [id^="ttbar-login"], [data-testid*="account" i]',
+  '.site-nav-login, .J_UserMemberWrap, [id^="ttbar-login"]',
 ].join(", ");
-const CARD_CHARS = 120;
-const BOX_CHARS = 300;
+/** With more text than this it is a box around such values. */
+const VALUE_CHARS = 60;
 
-/** Texts found to be personal by something around them, which may stand elsewhere without it. */
-const known = new Set<string>();
-
-/** `profile` is the title of the page of a person, which names them. */
-export function isPersonal(node: Text, strict: boolean, profile?: string): boolean {
+export function isPersonal(node: Text, strict: boolean): boolean {
   const el = node.parentElement;
   const text = originalOf(node).trim();
   // The value behind a label in the same text is cut out of it, see `valuePatterns`.
   if (!el || text === "" || IS_LABEL.test(text) || STARTS_WITH_LABEL.test(text)) return false;
-  if (strict && CODES.test(text) && !isWording(text)) return true;
-  if (profile && text.length > 1 && profile.includes(text) && !isWording(text)) return true;
-  if (isWording(text) || isSentence(text)) return false;
-  if (known.has(text)) return true;
-  const box = el.closest(PERSONAL_BOX);
-  if ((box && (box.textContent ?? "").length <= BOX_CHARS) || isLabel(textBefore(node), node) || (strict && isOwnName(el, text))) {
-    if (text.length > 1 && strict) known.add(text);
-    return true;
+  if (strict && isCodes(text)) return true;
+  const isControl = el.closest(`a, h1, h2, h3, ${CONTROL}`) !== null;
+  const label = labelOf(node) ?? undefined;
+  if (label && !isNotice(text, label)) return true;
+  const cell = el.closest<HTMLTableCellElement>("td, dd");
+  if (cell && (label || isUnderLabel(cell))) {
+    // One part of a name can be a word of the site's, as in "Alice" beside "Page".
+    const isPart = /^\p{Lu}\p{Ll}+$/u.test(text) && !isControl && !isNotice(originalText(cell));
+    if (isPart || !isNotice(text)) return true;
   }
-  if (!strict) return false;
-  const cell = el.closest<HTMLTableCellElement>("td");
-  const head = cell?.closest("table")?.rows[0]?.cells[cell.cellIndex];
-  if (head && head !== cell && IS_LABEL.test(originalText(head))) return true;
-  if (FULL_NAME.test(text) || isJapaneseName(text) || (LIKELY_NAME.test(text) && !el.closest(`a, h1, h2, h3, th, ${CONTROL}`))) return true;
-  // Beside a phone number or an address, a short text may be anybody's name.
-  if (text.length > 24) return false;
-  for (let card: Element | null = el; card && (card.textContent ?? "").length <= CARD_CHARS; card = card.parentElement) {
-    if (SOMEBODY.test(originalText(card))) return true;
-  }
-  return false;
+  const box = el.closest(VALUE_BOX);
+  if (box && (box.textContent ?? "").length <= VALUE_CHARS && !(isControl ? isWording(text) || isSentence(text) : isNotice(text))) return true;
+  return strict && !isWording(text) && isInField(text);
 }
 
-/** What the user has in a field of the page, or what stands beside their picture. */
-function isOwnName(el: HTMLElement, text: string): boolean {
-  const control = el.closest(`a, ${CONTROL}`);
-  if (isPerson(el) || (control?.querySelector("img") && originalText(control).trim() === text)) return true;
-  return [...document.querySelectorAll<HTMLInputElement>('input:not([type="submit"], [type="button"], [type="reset"], [type="radio"], [type="checkbox"])')].some(
+function isUnderLabel(cell: HTMLTableCellElement): boolean {
+  const head = cell.closest("table")?.rows[0]?.cells[cell.cellIndex];
+  return head !== undefined && head !== cell && IS_LABEL.test(originalText(head));
+}
+
+/** What the user has in a field, shown on the page as well. What they look for is no such value. */
+const isInField = (text: string): boolean =>
+  [...document.querySelectorAll<HTMLInputElement>('input:not([type="submit"], [type="button"], [type="reset"], [type="radio"], [type="checkbox"], [type="search"], [role="searchbox"], [role="combobox"], [name="q"])')].some(
     ({ value }) => value.trim() === text,
   );
-}
 
 /** A link in a menu can read "phone" as well, so it is no label. */
 const isLabel = (before: Text | null, node: Text): boolean =>
   before !== null && IS_LABEL.test(originalOf(before)) && !before.parentElement?.closest(`a, ${CONTROL}`) && !node.parentElement?.closest("h1, h2, h3, th");
+
+/** The label a text is the value of, or a further part of the value of. */
+function labelOf(node: Text): Text | null {
+  let part = node;
+  for (let parts = 0; parts < 6; parts += 1) {
+    const before = textBefore(part);
+    if (!before) return null;
+    if (IS_LABEL.test(originalOf(before))) {
+      if (!isLabel(before, node)) return null;
+      // In a list of like rows only the row after the label is its value.
+      return part === node || !(partAround(part, node)?.contains(before) || isRow(before, node)) ? before : null;
+    }
+    if (!partAround(before, node) || before.parentElement?.closest(`a, ${CONTROL}`) || isNotice(originalOf(before).trim())) return null;
+    part = before;
+  }
+  return null;
+}
+
+function isRow(label: Text, node: Text): boolean {
+  const part = partAround(label, node);
+  return part !== null && isElement(part) && !getComputedStyle(part).display.startsWith("inline");
+}
+
+/** The part of a value that holds `text`, when `other` is in another part of the same value. */
+function partAround(text: Text, other: Text): Node | null {
+  const partOf = (of: Node): Node => {
+    let at = of;
+    while (at.parentNode && !(at.parentNode.contains(text) && at.parentNode.contains(other))) at = at.parentNode;
+    return at;
+  };
+  const [part, next] = [partOf(text), partOf(other)];
+  if (part.parentElement?.closest("dd, td")) return part;
+  const isAlike = isElement(part) && isElement(next) ? part.localName === next.localName && part.className === next.className : !isElement(part) || !isElement(next);
+  return isAlike ? part : null;
+}
 
 export const originalText = (el: Element): string => textsIn(el).map(originalOf).join(" ");
 
@@ -258,7 +299,8 @@ function textBefore(node: Node): Text | null {
     if (at.previousSibling) {
       at = at.previousSibling;
       if (isElement(at) && (at.matches(ENTRY) || at.querySelector(ENTRY))) return null;
-      const last = at.nodeType === Node.TEXT_NODE ? (at.nodeValue?.trim() ? (at as Text) : undefined) : textsIn(at).at(-1);
+      const texts = at.nodeType === Node.TEXT_NODE ? [at as Text] : textsIn(at);
+      const last = texts.filter(({ data }) => !/^[\s:：*＊]*$/.test(data)).at(-1);
       if (last) return last;
     } else {
       at = at.parentNode;

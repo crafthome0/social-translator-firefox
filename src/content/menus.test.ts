@@ -112,7 +112,7 @@ describe("menus, tabs and buttons", () => {
       <div role="dialog"><h2>付款方式</h2><span>6222000011112222</span><button>添加银行卡</button></div>
       <aside><div class="chat-list"><a>私聊对象</a></div><div class="account-menu"><a>晴天小猫</a><a>账号设置</a></div></aside>
       <form><input type="search"><button>搜索一下</button></form>`);
-    expect(all(await page.sent())).toEqual(all(["绑定手机", "确认绑定", "付款方式", "添加银行卡", "账号设置", "搜索一下"]));
+    expect(all(await page.sent())).toEqual(all(["绑定手机", "确认绑定", "付款方式", "添加银行卡", "晴天小猫", "账号设置", "搜索一下"]));
   });
 
   test("a sidebar that may hold conversations gives only real controls", async () => {

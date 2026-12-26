@@ -84,6 +84,6 @@ describe("addresses of the new sites", () => {
   test("a shop's screen is known by its title, where the address does not say it", async () => {
     page = await openPage("https://sub.taobao.com/x", "");
     await page.run(`(async () => { document.title = "淘宝网 - 我的购物车"; document.body.innerHTML = '<p>示例说明文字</p><p>张三丰</p>'; ${SETTLE} })()`);
-    expect(await page.sent()).toEqual(["示例说明文字"]);
+    expect(await page.sent()).toEqual(["示例说明文字", "张三丰"]);
   });
 });

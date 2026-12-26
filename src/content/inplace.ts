@@ -1,6 +1,6 @@
 import { PROCESSED_ATTR } from "./platforms/types";
 import { isEditable, isFormField, isInNestedEditor, isShadowRoot, isText } from "./safety";
-import { splitBadge, splitSecrets, type Piece } from "./secrets";
+import { splitSecrets, type Piece } from "./secrets";
 
 /**
  * Swaps translated text in place of the original, rather than appending it.
@@ -278,6 +278,8 @@ export function createReplacement(
   let applied: string[] | null = null;
   let reverted = false;
   let showingOriginal = false;
+  /** The original is back only until the next frame. */
+  let lending = false;
   let toggle: HTMLButtonElement | null = null;
 
   const write = (values: readonly string[]): void => {
@@ -432,9 +434,14 @@ export function createReplacement(
     },
 
     lendOriginal() {
+      if (!applied || lending) return;
       restore();
+      lending = true;
       // Before the next paint, so nobody sees it.
-      requestAnimationFrame(() => applied && !showingOriginal && write(applied));
+      requestAnimationFrame(() => {
+        lending = false;
+        if (applied && !showingOriginal) write(applied);
+      });
     },
 
     covers: (el, ignore) => nodes.some((node) => el.contains(node) && !(ignore && node.parentElement?.closest(ignore))),
@@ -461,7 +468,8 @@ export function createReplacement(
       // Deliberately showing the original is not staleness, or the sweep would
       // fight the user and swap the translation back in.
       if (showingOriginal) return false;
-      return nodes.some((node, index) => node.textContent !== current[index]);
+      const shown = lending ? originals : current;
+      return nodes.some((node, index) => node.textContent !== shown[index]);
     },
 
     revert() {
@@ -523,8 +531,8 @@ export function captureText(body: HTMLElement, options: CaptureOptions = {}): Ca
   const layout = originals.map((text) => text.split(LINE_BREAKS).flatMap((line) => splitLine(line, options)));
   const slots = layout.flatMap((pieces, node) =>
     pieces.flatMap(({ secret, text }, piece) =>
-      // A lone "in" between two file names says too little, as a lone word in an element does.
-      !secret && /\p{L}/u.test(text) && !(!options.menu && pieces.some((other) => other.secret) && options.verbatim && BARE_TOKEN.test(text.trim())) ? [{ node, piece }] : [],
+      // A lone "in" between two file names says too little, as a lone word in an element does. So does "ID" before a number.
+      !secret && /\p{L}/u.test(text) && !(pieces.some((other) => other.secret && other.text) && options.verbatim && BARE_TOKEN.test(text.trim()) && !(options.menu && LABEL_WORD.test(text.trim()))) ? [{ node, piece }] : [],
     ),
   );
   return {
@@ -583,7 +591,7 @@ const LINE_BREAKS = /(\n+)/;
 /** A line's translatable pieces, and the private details between them. */
 function splitLine(line: string, { menu, verbatim }: CaptureOptions): Piece[] {
   if (line.startsWith("\n")) return [{ text: line, secret: false }];
-  return menu ? splitBadge(line).flatMap((piece) => (piece.secret ? piece : splitSecrets(piece.text, verbatim))) : splitSecrets(line, verbatim);
+  return splitSecrets(line, verbatim, menu);
 }
 
 /**

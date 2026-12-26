@@ -55,9 +55,9 @@ describe("labels that describe the user are not sent", () => {
     ["a name a step further in or out", TOUTIAO, `<div class="author-box"><a href="/x1"><b>测试作者甲</b></a></div><button class="user-chip"><div><p>测试昵称乙</p></div></button>
       <div class="user-menu"><button aria-haspopup="menu"><i></i><b>测试昵称丙</b></button></div><div class="user-info"><a href="/login"><b>登录账户</b></a></div><div class="tab-user_self"><a href="/user/self"><b>我的</b></a></div>`, ["登录账户", "我的"]],
     ["a name inside a longer label", TOUTIAO, `<nav>欢迎回来 <a href="/users/alice">测试昵称甲</a> <button>退出</button></nav>`, ["退出"]],
-    ["a page with an address form", TOUTIAO, `<form><input autocomplete="street-address"><button>示例路一号</button><button>保存地址</button></form>`, ["保存地址"]],
+    ["a page with an address form", TOUTIAO, `<form><input autocomplete="street-address"><button>示例路一号</button><button>保存地址</button></form>`, ["保存地址", "示例路一号"]],
     ["dialogs about an address or the account", TOUTIAO, `<div role="dialog"><form><input autocomplete="postal-code"><button>示例路一号</button></form></div><div role="dialog"><h3>收货地址</h3><button>家里</button></div>
-      <div role="dialog"><div role="heading">账号安全</div><button>解绑手机</button></div><button>关注</button>`, ["关注", "收货地址", "账号安全", "解绑手机"]],
+      <div role="dialog"><div role="heading">账号安全</div><button>解绑手机</button></div><button>关注</button>`, ["关注", "收货地址", "账号安全", "解绑手机", "示例路一号"]],
     ["a whole page with a card or address in it", TOUTIAO, `<main><h2>填写信息</h2><input autocomplete="cc-number"><div><button>尾号5678</button></div></main><nav><a>热门内容</a></nav>`, ["热门内容", "填写信息", "尾号"]],
     ["a whole page about the account", TOUTIAO, `<main><h1>账号与安全</h1><div><button class="user-name">测试昵称甲</button></div></main><nav><a>热门内容</a></nav>`, ["热门内容", "账号与安全"]],
   ];
@@ -71,7 +71,7 @@ describe("labels that describe the user are not sent", () => {
   for (const path of ["/account/profile", "/settings/privacy", "/user/address", "/checkout/", "/pay/confirm", "/billing", "/order/list"]) {
     test(`the words but not the values on ${path}`, async () => {
       page = await openPage(new URL(path, TOUTIAO).href, `<nav><a>账号安全</a><a class="nickname">晴天小猫</a></nav><button>示例路一号</button><p>张三丰</p><button>保存修改</button>`);
-      expect(all(await page.sent())).toEqual(all(["账号安全", "保存修改"]));
+      expect(all(await page.sent())).toEqual(all(["账号安全", "保存修改", "示例路一号", "张三丰"]));
     });
   }
 
