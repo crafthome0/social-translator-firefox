@@ -1,6 +1,6 @@
 {
   "name": "social-translator",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Inline translation on 24 social, mail, and document sites in Firefox and Chrome using Google, OpenAI-compatible, or Codex engines.",

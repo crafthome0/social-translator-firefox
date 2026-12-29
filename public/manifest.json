@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Social Translator",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Inline translation on 24 social, mail, and document sites in Firefox and Chrome using Google, OpenAI-compatible, or Codex engines.",
   "permissions": [
     "storage"
