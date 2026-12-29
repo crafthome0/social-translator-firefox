@@ -18,9 +18,16 @@ const FAKE_API = `<script>
     set: async (values) => {
       if (name === "sync:") {
         window.__syncSetCalls = (window.__syncSetCalls ?? 0) + 1;
-        await new Promise((done) => setTimeout(done, 5));
+        const delay = Number(localStorage.getItem("syncDelay") ?? 5);
+        await new Promise((done) => setTimeout(done, delay));
       }
       for (const key in values) localStorage.setItem(name + key, JSON.stringify({ [key]: values[key] }));
+      if (name === "sync:" && localStorage.getItem("syncEcho") === "true") {
+        window.__emitStorageChange(
+          "sync",
+          Object.fromEntries(Object.keys(values).map((key) => [key, { newValue: values[key] }])),
+        );
+      }
     },
   });
   const storageListeners = [];
@@ -38,9 +45,16 @@ const FAKE_API = `<script>
       getURL: (path) => "chrome-extension://ext-id/" + path,
       async sendMessage(message) {
         if (message.kind === "openai-models") {
+          window.__openaiModelsRequests = (window.__openaiModelsRequests ?? 0) + 1;
           return JSON.parse(localStorage.getItem("modelsReply") ?? '{"ok":false,"error":"not mocked"}');
         }
         if (message.kind === "codex-models") {
+          window.__codexModelsRequests = (window.__codexModelsRequests ?? 0) + 1;
+          if (localStorage.getItem("permissionGranted") === "false") {
+            return { ok: false, error: "TranslationError: Codex host permission not granted" };
+          }
+          const delay = Number(localStorage.getItem("codexModelsDelay") ?? 0);
+          if (delay > 0) await new Promise((done) => setTimeout(done, delay));
           return JSON.parse(localStorage.getItem("codexModelsReply") ?? '{"ok":false,"error":"not mocked"}');
         }
         if (message.kind === "translation-error") {
@@ -942,6 +956,7 @@ test("a separate popup reflects every settings field live and leaves a focused i
   });
 
   await run(`(() => {
+    document.hasFocus = () => true;
     const input = document.getElementById("openai-model");
     input.value = "typing-model";
     input.focus();
@@ -967,7 +982,6 @@ test("a separate popup reflects every settings field live and leaves a focused i
     codexModel: "remote-codex",
   });
   await run(`document.getElementById("openai-model").blur()`);
-  await emit(focusedRemote);
   expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("remote-model");
 
   await emit({ ...focusedRemote, preferredProvider: "codex" });
@@ -978,6 +992,231 @@ test("a separate popup reflects every settings field live and leaves a focused i
       codexHidden: !document.getElementById("codex-settings").checkVisibility(),
     }))()`),
   ).toEqual({ googleHidden: true, openaiHidden: true, codexHidden: false });
+  await resetAll();
+});
+
+test("an inactive popup window applies remote edits while an input still has focus", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: "https://old.example.com/v1",
+        openaiModel: "old-model",
+        codexModel: "old-codex",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [] }));
+  })()`);
+  await open();
+  await run(`(() => {
+    document.hasFocus = () => false;
+    document.getElementById("openai-base-url").focus();
+  })()`);
+  const remote = {
+    preferredProvider: "openai-compatible",
+    openaiBaseUrl: "https://new.example.com/v1",
+    openaiModel: "new-model",
+    codexModel: "new-codex",
+  };
+  await run(`(() => {
+    const settings = ${JSON.stringify(remote)};
+    localStorage.setItem("sync:settings", JSON.stringify({ settings }));
+    window.__emitStorageChange("sync", { settings: { newValue: settings } });
+  })()`);
+  expect(
+    await run<{ active: boolean; url: string; model: string; codex: string }>(`(() => ({
+      active: document.activeElement === document.getElementById("openai-base-url"),
+      url: document.getElementById("openai-base-url").value,
+      model: document.getElementById("openai-model").value,
+      codex: document.getElementById("codex-model").value,
+    }))()`),
+  ).toEqual({
+    active: true,
+    url: "https://new.example.com/v1",
+    model: "new-model",
+    codex: "new-codex",
+  });
+  await resetAll();
+});
+
+test("모델 불러오기 keeps the newer remote URL instead of saving the old focused value", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: "https://old.example.com/v1",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [] }));
+  })()`);
+  await open();
+  await run(`(() => {
+    document.hasFocus = () => true;
+    document.getElementById("openai-base-url").focus();
+    const settings = {
+      preferredProvider: "openai-compatible",
+      openaiBaseUrl: "https://new.example.com/v1",
+    };
+    localStorage.setItem("sync:settings", JSON.stringify({ settings }));
+    window.__emitStorageChange("sync", { settings: { newValue: settings } });
+  })()`);
+  expect(await run<string>(`document.getElementById("openai-base-url").value`)).toBe(
+    "https://old.example.com/v1",
+  );
+  await run(`document.getElementById("openai-models-load").click()`);
+  await wait(50);
+  expect(await run<string>(`document.getElementById("openai-base-url").value`)).toBe(
+    "https://new.example.com/v1",
+  );
+  expect(
+    await run<string>(`JSON.parse(localStorage.getItem("sync:settings")).settings.openaiBaseUrl`),
+  ).toBe("https://new.example.com/v1");
+  await resetAll();
+});
+
+test("a remote change skipped during a pending debounce applies once the save finishes", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "openai-compatible",
+        openaiBaseUrl: "https://llm.example.com/v1",
+        openaiModel: "old-model",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [] }));
+  })()`);
+  await open();
+  await run(`(() => {
+    document.hasFocus = () => true;
+    const input = document.getElementById("openai-model");
+    input.focus();
+    input.value = "local-model";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    document.hasFocus = () => false;
+    const settings = JSON.parse(localStorage.getItem("sync:settings")).settings;
+    settings.openaiModel = "remote-model";
+    localStorage.setItem("sync:settings", JSON.stringify({ settings }));
+    window.__emitStorageChange("sync", { settings: { newValue: settings } });
+  })()`);
+  expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("local-model");
+  await wait(550);
+  expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("remote-model");
+  expect(
+    await run<string>(`JSON.parse(localStorage.getItem("sync:settings")).settings.openaiModel`),
+  ).toBe("remote-model");
+  await resetAll();
+});
+
+test("rapid perSite, kind, source and override changes all survive a delayed save echo", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("syncDelay", "60");
+    localStorage.setItem("syncEcho", "true");
+  })()`);
+  await open();
+
+  await run(`(() => {
+    const first = document.querySelector('input[data-site="discord"]');
+    const second = document.querySelector('input[data-site="x"]');
+    first.checked = false;
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+    setTimeout(() => {
+      second.checked = false;
+      second.dispatchEvent(new Event("change", { bubbles: true }));
+    }, 30);
+  })()`);
+  await wait(220);
+  expect(
+    await run<{ discord: boolean; x: boolean }>(`(() => {
+      const perSite = JSON.parse(localStorage.getItem("sync:settings")).settings.perSite;
+      return { discord: perSite.discord, x: perSite.x };
+    })()`),
+  ).toEqual({ discord: false, x: false });
+
+  await run(`(() => {
+    const first = document.getElementById("kind-posts");
+    const second = document.getElementById("kind-bios");
+    first.checked = false;
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+    setTimeout(() => {
+      second.checked = false;
+      second.dispatchEvent(new Event("change", { bubbles: true }));
+    }, 30);
+  })()`);
+  await wait(220);
+  expect(
+    await run<{ posts: boolean; bios: boolean }>(`(() => {
+      const kinds = JSON.parse(localStorage.getItem("sync:settings")).settings.kinds;
+      return { posts: kinds.posts, bios: kinds.bios };
+    })()`),
+  ).toEqual({ posts: false, bios: false });
+
+  await run(`(() => {
+    const first = document.querySelector('input[data-lang="ja"]');
+    const second = document.querySelector('input[data-lang="ko"]');
+    first.checked = true;
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+    setTimeout(() => {
+      second.checked = true;
+      second.dispatchEvent(new Event("change", { bubbles: true }));
+    }, 30);
+  })()`);
+  await wait(220);
+  expect(
+    await run<string[]>(`JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages`),
+  ).toEqual(["ko", "ja"]);
+
+  await run(`(() => {
+    const first = document.querySelector('select[data-into="ja"]');
+    const second = document.querySelector('select[data-into="ko"]');
+    first.value = "en";
+    first.dispatchEvent(new Event("change", { bubbles: true }));
+    setTimeout(() => {
+      second.value = "fr";
+      second.dispatchEvent(new Event("change", { bubbles: true }));
+    }, 30);
+  })()`);
+  await wait(220);
+  expect(
+    await run<Record<string, string>>(`JSON.parse(localStorage.getItem("sync:settings")).settings.targetOverrides`),
+  ).toEqual({ ja: "en", ko: "fr" });
+  await resetAll();
+});
+
+test("own settings saves do not trigger a second OpenAI model list request", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("syncEcho", "true");
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        preferredProvider: "google-free",
+        openaiBaseUrl: "https://a.example.com/v1",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "model-a" }] }));
+  })()`);
+  await open();
+  await run(`window.__openaiModelsRequests = 0`);
+
+  await run(`(() => {
+    const select = document.getElementById("provider");
+    select.value = "openai-compatible";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await wait(150);
+  expect(await run<number>(`window.__openaiModelsRequests`)).toBe(1);
+
+  await run(`window.__openaiModelsRequests = 0`);
+  await run(`(() => {
+    const url = document.getElementById("openai-base-url");
+    url.value = "https://b.example.com/v1";
+    url.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await wait(650);
+  expect(await run<number>(`window.__openaiModelsRequests`)).toBe(1);
   await resetAll();
 });
 
@@ -1500,6 +1739,90 @@ test("Codex section puts 모델 불러오기 beside the model field and reloads 
     error: "모델 목록을 불러오지 못했어요",
     nextToInput: true,
   });
+  await resetAll();
+});
+
+test("Codex 모델 불러오기 distinguishes login and permission failures and recovers by requesting permission", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: { preferredProvider: "codex" },
+    }));
+    localStorage.setItem("codexStatusReply", JSON.stringify({ ok: true, value: { loggedIn: false } }));
+  })()`);
+  await open();
+  await run(`document.getElementById("codex-models-load").click()`);
+  await run(`(async () => {
+    while (document.getElementById("codex-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(await run<string>(`document.getElementById("codex-model-error").textContent`)).toBe(
+    "로그인이 필요해요",
+  );
+  expect(await run<boolean>(`document.getElementById("codex-models-load").disabled`)).toBe(false);
+
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: { preferredProvider: "codex" },
+    }));
+    localStorage.setItem("codexStatusReply", JSON.stringify({ ok: true, value: { loggedIn: true } }));
+    localStorage.setItem("codexModelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-6.3-astra" }] }));
+    localStorage.setItem("permissionGranted", "false");
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.getElementById("codex-status").textContent !== "로그인됨") await new Promise((done) => setTimeout(done, 10));
+    while (document.getElementById("codex-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(await run<string>(`document.getElementById("codex-model-error").textContent`)).toBe(
+    "권한이 필요해요",
+  );
+  await run(`(() => {
+    window.__permissionRequests = [];
+    window.__codexModelsRequests = 0;
+    document.getElementById("codex-models-load").click();
+  })()`);
+  await run(`(async () => {
+    while (document.querySelectorAll("#codex-model-pick option").length < 1) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(await run<string[][]>(`window.__permissionRequests`)).toEqual([
+    ["https://auth.openai.com/*", "https://chatgpt.com/*"],
+  ]);
+  expect(await run<number>(`window.__codexModelsRequests`)).toBe(1);
+  expect(await run<boolean>(`document.getElementById("codex-model-error").hidden`)).toBe(true);
+  await resetAll();
+});
+
+test("Codex 모델 불러오기 disables the button while a request is in flight", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: { preferredProvider: "codex" },
+    }));
+    localStorage.setItem("codexStatusReply", JSON.stringify({ ok: true, value: { loggedIn: true } }));
+    localStorage.setItem("codexModelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-6.3-astra" }] }));
+    localStorage.setItem("codexModelsDelay", "120");
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.querySelectorAll("#codex-model-pick option").length < 1) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  const states = await run<boolean[]>(`(() => {
+    window.__codexModelsRequests = 0;
+    window.__permissionRequests = [];
+    const button = document.getElementById("codex-models-load");
+    const states = [];
+    for (let i = 0; i < 5; i += 1) {
+      button.click();
+      states.push(button.disabled);
+    }
+    return states;
+  })()`);
+  expect(states).toEqual([true, true, true, true, true]);
+  await wait(200);
+  expect(await run<number>(`window.__codexModelsRequests`)).toBe(1);
+  expect(await run<number>(`window.__permissionRequests.length`)).toBe(1);
+  expect(await run<boolean>(`document.getElementById("codex-models-load").disabled`)).toBe(false);
   await resetAll();
 });
 
