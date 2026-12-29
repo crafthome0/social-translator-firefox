@@ -120,9 +120,26 @@ const STYLES = `
 /** What our translations stand for, so a label is still known by the site's own word. */
 const written = new WeakMap<Text, { original: string; shown: string }>();
 
+/** Elements we have exempted from the page's own guard, see `PlatformAdapter.exemption`. */
+const exempted = new WeakMap<HTMLElement, string>();
+
 export function originalOf(node: Text): string {
   const text = written.get(node);
   return text?.shown === node.data ? text.original : node.data;
+}
+
+/**
+ * An editor may have recorded our words while it was off, and undoing brings them back.
+ * Only for right after that: typing the very same words is up to the user.
+ */
+export function takeBackUndone(): void {
+  for (const editor of document.querySelectorAll('[contenteditable="true"]')) {
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      const original = originalOf(node);
+      if (node.data !== original) node.data = original;
+    }
+  }
 }
 
 export interface Replacement {
@@ -272,7 +289,7 @@ interface GroupMember {
 export function createReplacement(
   container: HTMLElement,
   body: HTMLElement,
-  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; without?: ReadonlySet<Node>; menu?: boolean; verbatim?: readonly RegExp[]; isPersonal?: (node: Text) => boolean } = {},
+  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; without?: ReadonlySet<Node>; menu?: boolean; verbatim?: readonly RegExp[]; isPersonal?: (node: Text) => boolean; exemption?: (body: HTMLElement) => string | false | undefined } = {},
 ): Replacement {
   const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
@@ -281,6 +298,23 @@ export function createReplacement(
   /** The original is back only until the next frame. */
   let lending = false;
   let toggle: HTMLButtonElement | null = null;
+
+  /** Whether the page would take a change of the text for the user's. */
+  const isHeld = (): boolean => options.exemption?.(body) === false;
+  const exempt = (attribute: string): void => {
+    body.setAttribute(attribute, "");
+    exempted.set(body, attribute);
+  };
+  /** Only once the page has seen the original come back, or it would undo that. */
+  const endExemption = (): void => {
+    const attribute = exempted.get(body);
+    if (attribute === undefined) return;
+    queueMicrotask(() => {
+      if (body.hasAttribute(REPLACED_ATTR)) return;
+      body.removeAttribute(attribute);
+      exempted.delete(body);
+    });
+  };
 
   const write = (values: readonly string[]): void => {
     nodes.forEach((node, index) => {
@@ -412,7 +446,7 @@ export function createReplacement(
     apply(translations) {
       body.removeAttribute(PENDING_ATTR);
       // The block may have become an editor while the request was in flight.
-      if (isEditable(body)) return;
+      if (isEditable(body) || isHeld()) return;
       // Or been expanded: left alone, it is stale and the next scan takes all of it.
       if (nodes.some((node, index) => node.data !== originals[index])) return;
       const next = rebuild(translations);
@@ -425,9 +459,22 @@ export function createReplacement(
       }
       // A translation identical to the source is not worth a toggle.
       const changed = next.some((value, index) => value !== originals[index]);
-      write(next);
-      markReplaced();
-      container.setAttribute(PROCESSED_ATTR, "1");
+      const swap = (): void => {
+        write(next);
+        markReplaced();
+        container.setAttribute(PROCESSED_ATTR, "1");
+      };
+      const attribute = options.exemption?.(body);
+      if (attribute && body.contains(getSelection()?.anchorNode ?? null)) exempt(attribute);
+      swap();
+      if (attribute) {
+        // By now the page has undone it, if it does so at all.
+        queueMicrotask(() => {
+          if (applied !== next || nodes.every((node, index) => node.data === next[index])) return;
+          exempt(attribute);
+          swap();
+        });
+      }
       if (changed && showToggle && options.toggle !== false) mountToggle();
       const root = body.getRootNode();
       if (isShadowRoot(root)) installShadowStyles(root);
@@ -440,7 +487,7 @@ export function createReplacement(
       // Before the next paint, so nobody sees it.
       requestAnimationFrame(() => {
         lending = false;
-        if (applied && !showingOriginal) write(applied);
+        if (applied && !showingOriginal && !isHeld()) write(applied);
       });
     },
 
@@ -480,6 +527,7 @@ export function createReplacement(
       body.removeAttribute(PENDING_ATTR);
       body.removeAttribute(REPLACED_ATTR);
       container.removeAttribute(PROCESSED_ATTR);
+      endExemption();
       const joined = group && toggleGroups.get(group);
       if (joined?.members.get(body) === member) joined.members.delete(body);
       // A group's button stays for the members still translated; the last one out removes it.

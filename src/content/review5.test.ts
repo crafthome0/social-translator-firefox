@@ -70,9 +70,9 @@ describe("a letter on e.mail.ru is translated in its own place", () => {
     expect(await page.run<string>(`(async () => { document.querySelector(".letter-body").contentEditable = "true"; await null; return one.textContent; })()`)).toBe("Добрый день, посмотрите документ");
   });
 
-  test("the editable documents keep the panel", () => {
+  test("only Tencent Docs keeps the panel", () => {
     const display = (url: string) => SITE_ADAPTERS.find((site) => site.matches(new URL(url)))?.display;
-    expect(["https://app.notion.com/p/1", "https://docs.qq.com/doc/p/1", "https://telegra.ph/x-01-02", URL_].map(display)).toEqual(["overlay", "overlay", "overlay", undefined]);
+    expect(["https://app.notion.com/p/1", "https://docs.qq.com/doc/p/1", "https://telegra.ph/x-01-02", URL_].map(display)).toEqual([undefined, "overlay", undefined, undefined]);
   });
 });
 

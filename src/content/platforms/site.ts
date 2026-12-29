@@ -10,6 +10,8 @@ export interface SiteRule {
   paragraphs?: boolean;
   /** Private messages, on a page that is not about the user itself. */
   region?: Region;
+  /** Short enough that a single word counts, as in a menu. */
+  label?: boolean;
 }
 
 /** A site described by data: where it lives, which elements hold prose, how to show it. */
@@ -20,6 +22,8 @@ export interface SiteSpec {
   /** Hosts of the same service that differ in a number, which no list can name. */
   numberedHosts?: RegExp;
   rules: readonly SiteRule[];
+  /** The pages the rules are for, on host and path, if not all of them. */
+  rulesOn?: RegExp;
   /** Site chrome inside or around a target that must stay as it is. */
   ignore?: string;
   /** Encloses one author's text when it spans several targets, such as an article. */
@@ -46,6 +50,7 @@ export interface SiteSpec {
   isProfileLink?: PlatformAdapter["isProfileLink"];
   verbatim?: PlatformAdapter["verbatim"];
   quoteControls?: string;
+  exemption?: PlatformAdapter["exemption"];
 }
 
 export function defineSite(spec: SiteSpec): PlatformAdapter {
@@ -54,6 +59,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     ...(spec.display ? { display: spec.display } : {}),
     ...(spec.isChat ? { isChat: true } : {}),
     ...(spec.isMail ? { isMail: true } : {}),
+    ...(spec.readEditable ? { isDocument: true } : {}),
     ...(spec.privateSidebar ? { privateSidebar: true } : {}),
     ...(spec.isProfileLink ? { isProfileLink: spec.isProfileLink } : {}),
     ...(spec.verbatim ? { verbatim: spec.verbatim } : {}),
@@ -61,6 +67,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     ...(spec.accountTitles ? { accountTitles: spec.accountTitles } : {}),
     ...(spec.accountBoxes ? { accountBoxes: spec.accountBoxes } : {}),
     ...(spec.watchesValues ? { watchesValues: true } : {}),
+    ...(spec.exemption ? { exemption: spec.exemption } : {}),
     ...(spec.quoteControls ? { quoteControls: spec.quoteControls } : {}),
     isPrivate: (el) => {
       const { hostname, pathname } = new URL(location.href);
@@ -79,8 +86,10 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
 
     findTargets(root) {
       const targets: Target[] = [];
+      const { hostname, pathname } = new URL(location.href);
+      if (spec.rulesOn && !spec.rulesOn.test(hostname + pathname)) return targets;
       const scopes: ParentNode[] = [root, ...innerRoots(document, spec.shadowHosts)];
-      for (const { kind, selector, paragraphs, region } of spec.rules) {
+      for (const { kind, selector, paragraphs, region, label } of spec.rules) {
         for (const scope of scopes) {
           const matches = [...scope.querySelectorAll<HTMLElement>(selector)];
           const bodies = paragraphs ? matches.flatMap(paragraphsIn) : matches;
@@ -97,6 +106,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
               // No button inside these pages: the layer's own switches the whole page.
               toggleable: false,
               ...(region ? { region } : {}),
+              ...(label ? { label } : {}),
               ...(without ? { without } : {}),
               ...(spec.ignore ? { ignore: spec.ignore } : {}),
               ...(spec.readEditable ? { readEditable: true } : {}),

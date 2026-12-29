@@ -99,9 +99,11 @@ const SECRET_LABEL =
   "密码|口令|密钥|令牌|(?:备用|恢复)(?:验证)?码|验证码|パスワード|シークレット(?:キー)?|セットアップ ?キー|秘密鍵|トークン|(?:バックアップ|リカバリー?|認証|確認) ?コード|비밀 ?번호|비밀 ?키|토큰|(?:백업|복구|인증) ?코드|" +
   "(?<![\\p{L}\\d])(?:password|passphrase|(?:client |shared )?secret(?: key)?|(?:set-?up|two-factor|2fa|api|access|private|manual entry|recovery) key|(?:access |api |auth |bearer )?token|(?:back-?up|recovery|verification) codes?|" +
   "пароль|токен|(?:секретн\\p{L}+ )?ключ(?: настройки| доступа| api)?|резервн\\p{L}+ код\\p{L}*|код подтверждения)(?!\\p{L})";
+/** What goods do in some way, which is no way to reach a person. */
+const GOODS_WAY = "(?:充电|连接|供电|安装|开合|闭合|开启|控制|操作|传输|固定|驱动|显示|包装|佩戴|清洁)";
 const CJK_LABEL =
   "收货人(?:姓名)?|收件人(?:姓名)?|寄件人|联系人|持卡人|购买人|买家(?:昵称|姓名)?|[付收]款[方人]|对方(?:账[号户])?|(?:真实)?姓名|昵称|会员名|用户名|登录名|(?:淘宝|京东|支付宝|会员|登录|付款|收款)?[账帐][号户]名?|" +
-  "(?:收货|收件|配送|详细|送货)?地址|所在地区|邮政编码|邮编|(?:联系)?(?:电话|方式)|手机(?:号码?)?|(?:电子)?邮箱(?:地址)?|(?:银行)?卡号|(?:身份证|证件)(?:号码?)?|(?:订单|交易|运单|快递单|物流单|流水|支付单)(?:编?号)|发票抬头|税号|生日|出生日期|" +
+  "(?:收货|收件|配送|详细|送货)?地址|所在地区|邮政编码|邮编|(?:联系)?电话|(?<!" + GOODS_WAY + ")方式|(?<!适用|适配|支持|兼容)手机(?:号码?)?|(?:电子)?邮箱(?:地址)?|(?:银行)?卡号|(?:身份证|证件)(?:号码?)?|(?:订单|交易|运单|快递单|物流单|流水|支付单)(?:编?号)|发票抬头|税号|生日|出生日期|" +
   "お?名前|氏名|姓|フリガナ|ニックネーム|表示名|ユーザー(?:名|ID)|アカウント(?:名|ID)|(?:登録)?メール(?:アドレス)?|(?:携帯)?電話(?:番号)?|郵便番号|ご?住所|お届け先(?:住所)?|(?:お)?受取人|(?:クレジット)?カード番号|口座番号|(?:ご)?注文番号|(?:お問い合わせ)?伝票番号|生年月日|誕生日|" +
   "이름|성명|닉네임|별명|사용자 ?이름|아이디|이메일(?: ?주소)?|전화번호|휴대폰(?: ?번호)?|(?:배송 ?)?주소|받는 ?(?:사람|분)|카드 ?번호|계좌 ?번호|주문 ?번호|생년월일";
 const ALPHA_LABEL =
@@ -119,9 +121,18 @@ const STARTS_WITH_LABEL = new RegExp(String.raw`^[*\s]*(?:${LABEL}\s*[:：]|(?:$
 // --- Shapes ---
 
 const HAN = String.raw`\p{Script=Han}`;
+/**
+ * Goods named with the words of an address, such as a router, a track or a garden hose. Without a
+ * city or a district in front these are no road, and what is counted after them is no house.
+ */
+const ROAD =
+  "(?:路(?!由|亚|飞|虎|易威登|板|车(?!站|间|库|队)|自行车)|街(?!舞|拍|机|球|头(?!\\d))|(?<![轨跑赛味管通频渠])道(?!具|士|闸)|巷|弄|村(?!上|姑)|镇(?!静|痛|纸|尺|定)|乡|" +
+  "小区(?!健身)|花园(?!浇水|水管|椅|鞋|剪|灯|工具|装饰)|大厦|公寓(?!床))";
+const HOUSE = "(?:(?:号|號)(?!色|码|字|球|针|电池(?![厂城市店公]))|弄|栋|幢|座(?!椅|位|儿童|可坐|电动)|单元|室(?!内|外|\\s*\\d+\\s*厅))";
 /** Only down to the house: a city or a street alone is news, a shop or a trip. */
 const ADDRESS = [
-  `(?:${HAN}{2,7}(?:省|自治区|市|区|區|县|縣|州|旗|镇|乡)\\s*){0,4}${HAN}{0,8}(?:路|街|道|巷|弄|村|镇|乡|小区|花园|大厦|公寓)[${HAN}\\w-]{0,12}\\d+\\s*(?:号|號|弄|栋|幢|座|单元|室)[${HAN}\\w -]*`,
+  `(?:${HAN}{2,7}(?:省|自治区|市|区|區|县|縣|州|旗|镇|乡)\\s*){1,4}${HAN}{0,8}(?:路|街|道|巷|弄|村|镇|乡|小区|花园|大厦|公寓)[${HAN}\\w-]{0,12}\\d+\\s*(?:号|號|弄|栋|幢|座|单元|室)[${HAN}\\w -]*`,
+  `${HAN}{0,8}${ROAD}[${HAN}\\w-]{0,12}\\d+\\s*${HOUSE}[${HAN}\\w -]*`,
   String.raw`\d+\s*(?:栋|幢|号楼)\s*\d+\S*`,
   String.raw`〒\s*\d{3}-?\d{4}[^\n]*`,
   `(?:東京都|北海道|(?:京都|大阪)府|${HAN}{2,3}県)\\s*${HAN}{1,8}?[市区町村郡][^\\n、。\\d]{0,12}\\d+(?:[-－‐−]|丁目|番)[^\\n、。]*`,
@@ -162,7 +173,7 @@ const AFTER_LABEL = new RegExp(
     // Who is logged in.
     String.raw`(?<=(?:signed in as|logged in as|вошли как|登录(?:账号|用户)为?)\s*[:：]?\s*)\S+`,
     String.raw`(?<=(?<![\p{L}\d])(?:u?id|№|no\.)\s*[:：]?\s*)(?=(?:[\w-]*\d){4})[\w-]+`,
-    String.raw`(?<=(?:尾号|下\d桁|ending in|\*)\s*)\d{3,4}|(?<=(?:卡|カード|카드|card|карт\p{L}*)\s*[(（]\s*)\d{4}(?=\s*[)）])`,
+    String.raw`(?<=(?:尾号|下\d桁|ending in)\s*)\d{3,4}|(?<=\*\s*)\d{3,4}(?!\d*\s*(?:\*\s*\d|[cm]?m(?![\p{L}\d])|厘米|毫米|公分|米|寸))|(?<=(?:卡|カード|카드|card|карт\p{L}*)\s*[(（]\s*)\d{4}(?=\s*[)）])`,
   ].join("|"),
   "giu",
 );
@@ -203,7 +214,8 @@ export function valuePatterns(strict: boolean): RegExp[] {
 const VALUE_BOX = [
   ..."nick payer-name payername username user-name user_name receiver consignee realname idcard card-no cardno card_no order-id orderid order-no orderno logon-id logonid account-name account_name accountname"
     .split(" ")
-    .map((word) => `[class*="${word}" i]`),
+    // A "gridCard" is a box for goods.
+    .map((word) => `[class*="${word}" i]${word === "idcard" ? ':not([class*="gridcard" i])' : ""}`),
   '.site-nav-login, .J_UserMemberWrap, [id^="ttbar-login"]',
 ].join(", ");
 /** With more text than this it is a box around such values. */

@@ -16,7 +16,8 @@ const EDITOR_SELECTOR = [
   "[data-slate-editor]",
   "[data-lexical-editor]",
   ".ProseMirror",
-  ".ql-editor",
+  // Quill switched off is how a finished article is shown.
+  '.ql-editor:not([contenteditable="false" i])',
   ".CodeMirror",
   ".cm-editor",
   ".monaco-editor",

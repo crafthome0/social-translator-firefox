@@ -640,7 +640,8 @@ describe("Telegraph, where the article being read is the editor itself", () => {
   test("a click in the text does not stop its translation", async () => {
     page = await openPage("https://telegra.ph/x", "");
     await page.run(`(async () => { document.body.innerHTML = ${JSON.stringify(article(false))}; getSelection().collapse(first.firstChild, 1); ${SETTLE} })()`);
-    expect(await page.panel()).toEqual(["번역:第一段文字", "번역:第二段文字"]);
+    expect(await text("#doc")).toBe("번역:第一段文字번역:第二段文字");
+    expect(await page.panel()).toEqual([]);
   });
 
   for (const translateMode of ["auto", "manual"]) {
@@ -676,22 +677,22 @@ describe("Telegraph, where the article being read is the editor itself", () => {
   });
 });
 
-test("Telegraph's panel goes when its author starts to edit", async () => {
+test("Telegraph's translation goes when its author starts to edit", async () => {
   page = await openPage(
     "https://telegra.ph/x",
     `<article><div id="doc" class="ql-editor" contenteditable="false"><p id="first">第一段文字</p></div></article>`,
   );
-  expect(await page.panel()).toEqual(["번역:第一段文字"]);
-  expect(
-    await page.run<number>(`(async () => { doc.contentEditable = "true"; await null; return document.getElementById("social-translator-layer")?.shadowRoot.querySelectorAll("li").length ?? 0; })()`),
-  ).toBe(0);
+  expect(await text("#first")).toBe("번역:第一段文字");
+  expect(await page.run<string>(`(async () => { doc.contentEditable = "true"; await null; return first.outerHTML; })()`)).toBe(`<p id="first">第一段文字</p>`);
   await page.run(`first.textContent = "修改后的草稿"`);
   await wait(900);
   expect(await page.panel()).toEqual([]);
+  expect(await text("#first")).toBe("修改后的草稿");
   // Read again once the author is done.
   await page.run(`doc.contentEditable = "false"`);
   await wait(900);
-  expect(await page.panel()).toEqual(["번역:修改后的草稿"]);
+  expect(await text("#first")).toBe("번역:修改后的草稿");
+  expect(await page.panel()).toEqual([]);
 });
 
 describe("a language model's requests", () => {
@@ -928,7 +929,7 @@ describe("a Weixin article", () => {
 });
 
 test("the panel comes back when a kind of text is turned on again", async () => {
-  page = await openPage("https://app.notion.com/p/1", `<div data-content-editable-leaf="true">第一段文字</div>`);
+  page = await openPage("https://docs.qq.com/aio/p/1", `<div data-content-editable-leaf="true">第一段文字</div>`);
   expect(await page.panel()).toEqual(["번역:第一段文字"]);
   await change({ kinds: { posts: false } });
   expect(await page.panel()).toEqual([]);
@@ -938,7 +939,7 @@ test("the panel comes back when a kind of text is turned on again", async () => 
 
 test("the panel does not blink when an editable document changes its attributes", async () => {
   page = await openPage(
-    "https://app.notion.com/p/1",
+    "https://docs.qq.com/aio/p/1",
     `<div contenteditable="true"><div id="leaf" contenteditable="true" data-content-editable-leaf="true">第一段文字</div></div>`,
   );
   expect(

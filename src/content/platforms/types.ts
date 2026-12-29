@@ -44,7 +44,7 @@ export interface Target {
   readonly without?: ReadonlySet<Node>;
   /** Where personal values may stand in it, see `screens.ts`. */
   readonly region?: Region;
-  /** The body is an editable document. Honoured by the overlay only. */
+  /** The body is part of a document that may be editable. Only the overlay reads it while it is. */
   readonly readEditable?: boolean;
   /**
    * The post or document this belongs to. Its texts share an author, so they may share
@@ -61,6 +61,8 @@ export interface PlatformAdapter {
   readonly isChat?: boolean;
   /** Letters are private: only what is on screen is sent, and a frame is taken to hold one. */
   readonly isMail?: boolean;
+  /** It shows documents that may be private or turn into an editor: only what is on screen is sent. */
+  readonly isDocument?: boolean;
   matches(url: URL): boolean;
   /**
    * The element to observe for new content. Narrower than document.body when
@@ -89,6 +91,11 @@ export interface PlatformAdapter {
   readonly quoteControls?: string;
   /** Whether a link leads to a person, where the site's addresses do not say so by themselves. */
   isProfileLink?(link: HTMLElement, path: string): boolean;
+  /**
+   * For a page that undoes changes to its text: the attribute that exempts an element from that,
+   * or `false` while a change would be taken for the user's own.
+   */
+  exemption?(body: HTMLElement): string | false | undefined;
   /** Shadow roots and frames holding content, which the page's own observers do not cover. */
   innerRoots?(): (ShadowRoot | Document)[];
 }

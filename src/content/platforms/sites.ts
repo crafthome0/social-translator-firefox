@@ -11,7 +11,8 @@ import type { PlatformAdapter } from "./types";
  * unverified, because the screen needs a login or sat behind a captcha.
  *
  * Text is swapped in place unless the page could feed it back into something the
- * user saves or sends unseen, as an editable document does. Those use the overlay.
+ * user saves or sends unseen, as an editable document does. Those use the overlay, or
+ * are translated only where and while they cannot be edited.
  */
 export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
@@ -221,7 +222,9 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: '[data-testid="showmoretext-in"], [data-testid="showmoretext-in-expanded"]' },
       { kind: "post", selector: ".wall_reply_text" },
       { kind: "bio", selector: '[data-testid="community-description-text"]' },
-      { kind: "name", selector: '.PostHeaderTitle__authorName, .reply_author .author, [data-testid="post-header-title"]' },
+      { kind: "name", selector: '.PostHeaderTitle__authorName, .reply_author .author, [data-testid="post-header-title"], .CopyPost__authorLink' },
+      // Seen: the name on top of a profile, whose two words are in elements of their own.
+      { kind: "name", selector: '#owner_page_name, [data-testid="profile-owner-name"]', label: true },
       // Guess: private messages, which need a login.
       { kind: "post", selector: ":is(.ConvoMessage__text, .MessageText, .im-mess--text, .im_msg_text, .mi_text):not(.ConvoList *, .im-page--dialogs *)", region: "shop" },
     ],
@@ -237,6 +240,12 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: ".news-main__title, .news-main__desc, .news-item > .news-item-link" },
       { kind: "post", selector: '[data-qa="ArticleItem"] p, [data-qa-detail="ArticleLeadDescription"]' },
       { kind: "post", selector: '[data-qa-detail="ArticleLeadTitle"]' },
+      // Seen: the portal's present design, whose classes end in a build hash, and its text banners.
+      { kind: "post", selector: '[class*="NewsItem_newsItem__title__"], [class*="NewsItem_newsItem__desc__"]' },
+      { kind: "post", selector: '[class*="Horoscope_horoscope__title__"], [class*="Horoscope_horoscope__subtitle__"]' },
+      { kind: "post", selector: '[class*="Cloud_cloud__title__"], [class*="Cloud_cloud__subtitle__"]' },
+      { kind: "post", selector: '[class*="Today_today__"], [class*="Tv_tv__title__"]' },
+      { kind: "post", selector: ".tgb__title, .tgb__desc" },
     ],
     post: "main",
   }),
@@ -316,13 +325,23 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     hosts: ["telegra.ph"],
     privateSidebar: true,
     privateLists: ".tl_article_content",
-    display: "overlay",
     readEditable: true,
+    // Source: on the page for a new article the editor is off while a draft loads and while the
+    // article is sent, and a change of its text then is saved as the draft.
+    rulesOn: /^[^/]+\/[^/]/,
     // Seen on a public article. It is shown in the very Quill editor that its author's
-    // "Edit" button switches on, so the text must not be touched, and is read only
-    // while that editor is off.
-    rules: [{ kind: "post", selector: '.ql-editor[contenteditable="false"] :is(h1, h3, h4, p, li, blockquote, aside, figcaption)' }],
-    post: ".ql-editor",
+    // "Edit" button switches on, so the text is read and changed only while that editor is off.
+    rules: [
+      { kind: "post", selector: '.tl_article:not(.tl_article_edit, .tl_article_saving, :has(.ql-editor:not([contenteditable="false"]))) .tl_article_header h1' },
+      {
+        kind: "post",
+        selector:
+          '.ql-editor[contenteditable="false"]:not(.tl_article_edit *, .tl_article_saving *) :is(h1, h3, h4, p, li, blockquote, aside, figcaption)',
+      },
+    ],
+    post: ".tl_article",
+    // Source: it takes the captions off the page before it turns the editor on.
+    quoteControls: "#_edit_button, .edit_button",
   }),
   defineSite({
     id: "notion",
@@ -331,12 +350,27 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     // A document's own tabs and buttons are part of it, and pages, workspaces and folders are named by the user.
     privateLists:
       '.notion-page-content, [data-content-editable-root], .notion-sidebar-switcher, [class*="breadcrumb" i], .notion-page-block, .notion-collection-item',
-    display: "overlay",
     readEditable: true,
-    // Seen on public notion.site pages. The signed-in editor is unverified.
-    rules: [{ kind: "post", selector: '[data-content-editable-leaf="true"]' }],
+    // Only what cannot be edited is translated: `safety.ts` keeps the rest from being read or changed.
+    rules: [
+      // Seen on public notion.site pages: titles and texts. The signed-in editor is unverified.
+      { kind: "post", selector: '[data-content-editable-leaf="true"], .content-editable-leaf-rtl[contenteditable="false"]' },
+      { kind: "post", selector: '.notion-page-block h1, h1[contenteditable="false"]' },
+      // Seen: links to further pages, in a document that is not being edited.
+      { kind: "post", selector: '.notion-page-content:not(:has([contenteditable="true"])) a[href] .notranslate:not(.notion-record-icon)' },
+      // Guess: cards on a board, in a gallery or in a list.
+      { kind: "post", selector: '.notion-collection-item :is([contenteditable="false"]:not(:has(a)), .notranslate:not(.notion-record-icon))' },
+    ],
     ignore: ".notion-code-block",
     post: "body",
+    // Source: within its root Notion puts every text back that it did not change itself, except in
+    // a "void", and takes a change around the caret for typing, which it saves where that is allowed.
+    exemption: (body) => {
+      if (!body.closest("[data-content-editable-root], [data-content-editable-void]")?.hasAttribute("data-content-editable-root")) return undefined;
+      // A public page is never edited. In a workspace a locked one can be unlocked, and what is typed into a void is lost.
+      if (!document.querySelector('[class*="notion-sidebar"]')) return "data-content-editable-void";
+      return body.contains(getSelection()?.anchorNode ?? null) ? false : undefined;
+    },
   }),
   defineSite({
     id: "dzen",
@@ -380,8 +414,12 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     hosts: [".taobao.com", "cashier.alipay.com", "excashier.alipay.com"],
     numberedHosts: /^cashier[a-z0-9-]+\.alipay\.com$/,
     rules: [
-      // Seen: goods on the front page.
-      { kind: "post", selector: ".info-wrapper-title, .business-entry-live-card-inner-title" },
+      // Seen on the front page: goods, banners, entries, and the invitation to log in.
+      { kind: "post", selector: ".info-wrapper-title, .info-wrapper-title-text, .business-entry-live-card-inner-title, .business-entry-title-card-top-title" },
+      { kind: "post", selector: ".home-ad-banner-item-title-top, .home-ad-banner-item-title-middle, .home-ad-banner-item-subtitle" },
+      { kind: "post", selector: ".login-guide-title, .login-guide-desc" },
+      // Seen: the tabs above the goods.
+      { kind: "menu", selector: ".smallTabTitle" },
       // Guess: search results, and an item with its reviews. Both asked to log in.
       { kind: "post", selector: '[class*="mainTitle--"], [class*="Title--title--"], [class*="ItemTitle--"], [class*="Comments--"] [class*="content--"]' },
       { kind: "name", selector: '[class*="shopName" i]' },

@@ -196,7 +196,7 @@ describe("text that turns into an editor", () => {
 });
 
 describe("editable documents", () => {
-  const url = "https://app.notion.com/p/1";
+  const url = "https://docs.qq.com/aio/p/1";
   const doc = `<div data-content-editable-root="true" contenteditable="true">
     <div id="a" data-content-editable-leaf="true" contenteditable="true">第一段文字</div>
     <div id="b" data-content-editable-leaf="true" contenteditable="true">第二段文字</div></div>`;

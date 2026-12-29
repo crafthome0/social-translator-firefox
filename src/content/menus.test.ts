@@ -125,7 +125,8 @@ describe("menus, tabs and buttons", () => {
       <div contenteditable="true"><div id="leaf" data-content-editable-leaf="true" contenteditable="true">第一段文字<button>段落按钮</button></div></div>`);
     expect(await text("[role=toolbar]")).toBe("번역:分享页面");
     expect(await text("#leaf")).toBe("第一段文字段落按钮");
-    expect(await page.panel()).toHaveLength(1);
+    expect(await page.sent()).toEqual(["分享页面"]);
+    expect(await page.panel()).toEqual([]);
   });
 
   test("a card that can be pressed and a page wrapped in a menu class are not labels", async () => {

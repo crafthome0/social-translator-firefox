@@ -5,6 +5,7 @@ import {
   setCodeEnabled,
   setHashtagsEnabled,
   setToggleVisible,
+  takeBackUndone,
   TRANSLATION_TITLE,
   uninstallStyles,
   type Replacement,
@@ -63,7 +64,7 @@ let settings: Settings;
 let replacements = new WeakMap<HTMLElement, Replacement>();
 /** The same replacements, listable, so undoing does not depend on finding targets again. */
 const live = new Map<WeakRef<Replacement>, Shown>();
-type Shown = Pick<Target, "kind" | "label">;
+type Shown = Pick<Target, "kind" | "label" | "readEditable">;
 const isLabel = ({ kind, label }: Shown): boolean => kind === "menu" || label === true;
 interface Failure {
   text: string;
@@ -103,6 +104,12 @@ async function main(): Promise<void> {
   watchForEditing(document);
   document.addEventListener("scroll", queueScan, { capture: true, passive: true });
   watchPresses(window);
+  if (adapter.isDocument) {
+    window.addEventListener("keydown", (event) => {
+      // After the page has handled it.
+      if ((event.ctrlKey || event.metaKey) && event.code === "KeyZ") setTimeout(takeBackUndone);
+    }, { capture: true, passive: true });
+  }
   // Turbo keeps a copy of the page for the back button, and puts a new body in for the next one.
   document.addEventListener("turbo:before-cache", resetPage);
   document.addEventListener("turbo:render", () => {
@@ -240,19 +247,18 @@ const editingObserver = new MutationObserver((records) => {
     ...records.flatMap(({ addedNodes }) => [...addedNodes].flatMap(editorsIn)),
   ];
   if (attributes.length === 0 && editors.length === 0) return;
-  // The overlay has nothing to take out of the page. It only drops what the site's rules
-  // no longer cover, such as an article its author has begun to edit.
+  // Of a document, also what the site's rules no longer cover goes, such as the title of an
+  // article its author has begun to edit. The overlay has nothing else to take out of the page.
   const overlay = adapter.display === "overlay";
-  const shown = overlay && attributes.length > 0 ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
+  const covered = adapter.isDocument && attributes.length > 0 ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
   for (const [ref, target] of live) {
     const replacement = ref.deref();
     if (!replacement) continue;
     const { body } = replacement;
     // One part of a text can become an editor, not only the whole of it.
     const lost =
-      overlay && !isLabel(target)
-        ? shown !== null && !shown.has(body)
-        : isEditable(body) || editors.some((editor) => body.contains(editor));
+      (target.readEditable === true && covered !== null && !covered.has(body)) ||
+      ((!overlay || isLabel(target)) && (isEditable(body) || editors.some((editor) => body.contains(editor))));
     if (lost) replacement.revert();
   }
   queueScan();
@@ -351,7 +357,7 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
 
   // Every read comes before the first write, or each target would force a new layout.
   // Documents and mail are private: only what is being read is sent.
-  const margin = overlay || adapter.isMail || pressed ? 0 : NEAR_MARGIN;
+  const margin = adapter.isDocument || adapter.isMail || pressed ? 0 : NEAR_MARGIN;
   const isNear = ({ kind, container, body }: Target): boolean =>
     wantsKind(kind) &&
     !awaiting.has(container) &&
@@ -359,7 +365,7 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
     isOnScreen(body, margin) &&
     body.checkVisibility();
   // A frame beside a document holds the document.
-  const roots = [document.body, ...(overlay ? [] : (adapter.innerRoots?.() ?? []))];
+  const roots = [document.body, ...(adapter.isDocument ? [] : (adapter.innerRoots?.() ?? []))];
   const regionOf = findRegions(adapter, roots);
   const content = adapter
     .findTargets(root)
@@ -445,6 +451,7 @@ function replace(target: Target, insist: boolean): Replacement | null {
         toggle: target.toggleable === true,
         menu: isLabel(target),
         ...valueOptions(target),
+        ...(adapter.exemption ? { exemption: adapter.exemption } : {}),
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
         ...(target.ignore ? { ignore: target.ignore } : {}),
@@ -454,7 +461,7 @@ function replace(target: Target, insist: boolean): Replacement | null {
   const failed = failures.get(container);
   if (!insist && failed?.text === textOf(replacement) && !mayRetry(failed)) return null;
   replacements.set(container, replacement);
-  live.set(new WeakRef(replacement), { kind: target.kind, label: isLabel(target) });
+  live.set(new WeakRef(replacement), { kind: target.kind, label: isLabel(target), ...(target.readEditable ? { readEditable: true } : {}) });
   return replacement;
 }
 
