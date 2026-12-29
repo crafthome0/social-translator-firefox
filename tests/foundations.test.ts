@@ -223,6 +223,8 @@ describe("sites", () => {
     const numbered = /numberedHosts:\s*\/(.+?)\/([a-z]*)/.exec(source);
     expect(numbered).not.toBeNull();
     const numberedHosts = new RegExp(numbered![1]!, numbered![2]!);
+    expect(numberedHosts.source).toBe("^cashier[a-z0-9-]+\\.alipay\\.com$");
+    expect(numberedHosts.flags).toBe("");
 
     expect(manifest.content_scripts).toHaveLength(2);
     expect(manifest.content_scripts[0]!.matches).toEqual([...SITE_MATCHES]);
@@ -264,6 +266,8 @@ describe("sites", () => {
       );
 
     for (const host of [
+      "cashier1.alipay.com",
+      "cashier-1.alipay.com",
       "cashierea179.alipay.com",
       "cashiersu18.alipay.com",
       "cashiersa127.alipay.com",

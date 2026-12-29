@@ -857,6 +857,130 @@ test("a separate popup saves only the changed source language and override and k
   await resetAll();
 });
 
+test("a separate popup reflects every settings field live and leaves a focused input alone", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: {
+        enabled: true,
+        targetLanguage: "ko",
+        translateMode: "auto",
+        preferredProvider: "google-free",
+        openaiBaseUrl: "",
+        openaiModel: "",
+        openaiReasoningEffort: "",
+        codexModel: "gpt-6.3-astra",
+        codexReasoningEffort: "",
+      },
+    }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [] }));
+  })()`);
+  await open();
+  const perSite = Object.fromEntries(SITE_IDS.map((id) => [id, id !== "x" && id !== "taobao"]));
+  const remote = {
+    enabled: false,
+    targetLanguage: "ja",
+    translateMode: "manual",
+    preferredProvider: "openai-compatible",
+    openaiBaseUrl: "https://llm.example.com/v1",
+    openaiModel: "gpt-remote",
+    openaiReasoningEffort: "high",
+    codexModel: "codex-remote",
+    codexReasoningEffort: "low",
+    perSite,
+  };
+  const emit = (settings: unknown) =>
+    run(`(() => {
+      localStorage.setItem("sync:settings", JSON.stringify({ settings: ${JSON.stringify(settings)} }));
+      window.__emitStorageChange("sync", { settings: { newValue: ${JSON.stringify(settings)} } });
+    })()`);
+  await emit(remote);
+  expect(
+    await run<{
+      enabled: boolean;
+      target: string;
+      mode: string;
+      provider: string;
+      googleHidden: boolean;
+      openaiHidden: boolean;
+      codexHidden: boolean;
+      openaiBaseUrl: string;
+      openaiModel: string;
+      openaiEffort: string;
+      codexModel: string;
+      codexEffort: string;
+      sites: Record<string, boolean>;
+    }>(`(() => ({
+      enabled: document.getElementById("enabled").checked,
+      target: document.getElementById("target").value,
+      mode: document.getElementById("translate-mode").value,
+      provider: document.getElementById("provider").value,
+      googleHidden: !document.getElementById("google-key-row").checkVisibility(),
+      openaiHidden: !document.getElementById("openai-settings").checkVisibility(),
+      codexHidden: !document.getElementById("codex-settings").checkVisibility(),
+      openaiBaseUrl: document.getElementById("openai-base-url").value,
+      openaiModel: document.getElementById("openai-model").value,
+      openaiEffort: document.getElementById("openai-effort").value,
+      codexModel: document.getElementById("codex-model").value,
+      codexEffort: document.getElementById("codex-effort").value,
+      sites: Object.fromEntries([...document.querySelectorAll("#site-list input[data-site]")].map((box) => [box.dataset.site, box.checked])),
+    }))()`),
+  ).toEqual({
+    enabled: false,
+    target: "ja",
+    mode: "manual",
+    provider: "openai-compatible",
+    googleHidden: true,
+    openaiHidden: false,
+    codexHidden: true,
+    openaiBaseUrl: "https://llm.example.com/v1",
+    openaiModel: "gpt-remote",
+    openaiEffort: "high",
+    codexModel: "codex-remote",
+    codexEffort: "low",
+    sites: perSite,
+  });
+
+  await run(`(() => {
+    const input = document.getElementById("openai-model");
+    input.value = "typing-model";
+    input.focus();
+  })()`);
+  const focusedRemote = {
+    ...remote,
+    openaiBaseUrl: "https://other.example.com/v1",
+    openaiModel: "remote-model",
+    codexModel: "remote-codex",
+  };
+  await emit(focusedRemote);
+  expect(
+    await run<{ active: boolean; openaiModel: string; openaiBaseUrl: string; codexModel: string }>(`(() => ({
+      active: document.activeElement === document.getElementById("openai-model"),
+      openaiModel: document.getElementById("openai-model").value,
+      openaiBaseUrl: document.getElementById("openai-base-url").value,
+      codexModel: document.getElementById("codex-model").value,
+    }))()`),
+  ).toEqual({
+    active: true,
+    openaiModel: "typing-model",
+    openaiBaseUrl: "https://other.example.com/v1",
+    codexModel: "remote-codex",
+  });
+  await run(`document.getElementById("openai-model").blur()`);
+  await emit(focusedRemote);
+  expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("remote-model");
+
+  await emit({ ...focusedRemote, preferredProvider: "codex" });
+  expect(
+    await run<{ googleHidden: boolean; openaiHidden: boolean; codexHidden: boolean }>(`(() => ({
+      googleHidden: !document.getElementById("google-key-row").checkVisibility(),
+      openaiHidden: !document.getElementById("openai-settings").checkVisibility(),
+      codexHidden: !document.getElementById("codex-settings").checkVisibility(),
+    }))()`),
+  ).toEqual({ googleHidden: true, openaiHidden: true, codexHidden: false });
+  await resetAll();
+});
+
 test("sections fold and stay as the user left them", async () => {
   await open();
   expect(await visible()).toEqual([true, true, true]);
@@ -1289,6 +1413,93 @@ test("offers the Codex model list in a picker with direct typing and a short fai
       return input.disabled === false && input.value === "typed-codex";
     })()`),
   ).toBe(true);
+  await resetAll();
+});
+
+test("Codex section puts 모델 불러오기 beside the model field and reloads the Codex model list", async () => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({
+      settings: { preferredProvider: "codex", codexModel: "gpt-6.3-astra" },
+    }));
+    localStorage.setItem("codexStatusReply", JSON.stringify({ ok: true, value: { loggedIn: true } }));
+    localStorage.setItem("codexModelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-6.3-astra" }] }));
+  })()`);
+  await open();
+  await run(`(async () => {
+    while (document.querySelectorAll("#codex-model-pick option").length < 1) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(
+    await run<{
+      button: string | null;
+      type: string | null;
+      inCodex: boolean;
+      nextToPick: boolean;
+      sameStyle: boolean;
+    }>(`(() => {
+      const pickRow = document.getElementById("codex-model-pick-row");
+      const pick = document.getElementById("codex-model-pick");
+      const button = document.getElementById("codex-models-load");
+      const openaiButton = document.getElementById("openai-models-load");
+      const style = button && getComputedStyle(button);
+      const openaiStyle = openaiButton && getComputedStyle(openaiButton);
+      return {
+        button: button?.textContent ?? null,
+        type: button?.type ?? null,
+        inCodex: Boolean(button?.closest("#codex-settings")),
+        nextToPick: Boolean(button && pick && button.parentElement === pickRow && pick.nextElementSibling === button),
+        sameStyle: Boolean(style && openaiStyle) && ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "marginTop", "marginBottom", "fontSize", "whiteSpace", "cursor", "borderStyle"].every(
+          (key) => style[key] === openaiStyle[key],
+        ),
+      };
+    })()`),
+  ).toEqual({
+    button: "모델 불러오기",
+    type: "button",
+    inCodex: true,
+    nextToPick: true,
+    sameStyle: true,
+  });
+
+  await run(`(() => {
+    localStorage.setItem("codexModelsReply", JSON.stringify({
+      ok: true,
+      value: [{ id: "gpt-6.3-astra" }, { id: "gpt-6.2-sol" }],
+    }));
+    document.getElementById("codex-models-load").click();
+  })()`);
+  await run(`(async () => {
+    while (document.querySelectorAll("#codex-model-pick option").length < 2) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(
+    await run<string[]>(`[...document.querySelectorAll("#codex-model-pick option")].map((option) => option.value)`),
+  ).toEqual(["gpt-6.3-astra", "gpt-6.2-sol"]);
+
+  await run(`(() => {
+    localStorage.setItem("codexModelsReply", JSON.stringify({ ok: false, error: "HTTP 500" }));
+    document.getElementById("codex-models-load").click();
+  })()`);
+  await run(`(async () => {
+    while (document.getElementById("codex-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
+  })()`);
+  expect(
+    await run<{ pickHidden: boolean; label: string | null; error: string; nextToInput: boolean }>(`(() => {
+      const inputRow = document.getElementById("codex-model-row");
+      const input = document.getElementById("codex-model");
+      const button = document.getElementById("codex-models-load");
+      return {
+        pickHidden: !document.getElementById("codex-model-pick-row").checkVisibility(),
+        label: document.getElementById("codex-model-label")?.textContent ?? null,
+        error: document.getElementById("codex-model-error").textContent,
+        nextToInput: Boolean(button && input && button.parentElement === inputRow && input.nextElementSibling === button),
+      };
+    })()`),
+  ).toEqual({
+    pickHidden: true,
+    label: "모델",
+    error: "모델 목록을 불러오지 못했어요",
+    nextToInput: true,
+  });
   await resetAll();
 });
 

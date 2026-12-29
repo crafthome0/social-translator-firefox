@@ -143,9 +143,11 @@ const openaiPermission = el<HTMLParagraphElement>("openai-permission");
 const openaiModelsLoad = el<HTMLButtonElement>("openai-models-load");
 const openWindow = el<HTMLButtonElement>("open-window");
 const codexModel = el<HTMLInputElement>("codex-model");
-const codexModelPickRow = el<HTMLLabelElement>("codex-model-pick-row");
+const codexModelPickRow = el<HTMLDivElement>("codex-model-pick-row");
 const codexModelPick = el<HTMLSelectElement>("codex-model-pick");
 const codexModelLabel = el<HTMLSpanElement>("codex-model-label");
+const codexModelRow = el<HTMLDivElement>("codex-model-row");
+const codexModelsLoad = el<HTMLButtonElement>("codex-models-load");
 const codexModelError = el<HTMLParagraphElement>("codex-model-error");
 const codexEffort = el<HTMLSelectElement>("codex-effort");
 const codexEffortError = el<HTMLParagraphElement>("codex-effort-error");
@@ -184,6 +186,16 @@ for (const [code, label] of LANGUAGES) {
 
 const settings = await loadSettings();
 let appliedSourceKey = JSON.stringify([settings.sourceLanguages, settings.targetOverrides]);
+let appliedEnabled = settings.enabled;
+let appliedTargetLanguage = settings.targetLanguage;
+let appliedTranslateMode = settings.translateMode;
+let appliedProvider = settings.preferredProvider;
+let appliedPerSiteKey = JSON.stringify(settings.perSite);
+let appliedOpenAiBaseUrl = settings.openaiBaseUrl;
+let appliedOpenAiModel = settings.openaiModel;
+let appliedOpenAiEffort = settings.openaiReasoningEffort;
+let appliedCodexModel = settings.codexModel;
+let appliedCodexEffort = settings.codexReasoningEffort;
 const secrets = await loadSecrets();
 const savedOpenAiOrigin = originOf(settings.openaiBaseUrl);
 enabled.checked = settings.enabled;
@@ -229,6 +241,32 @@ syncSourceUi();
 syncProviderUi();
 onSettingsChanged((next) => {
   applyKindSettings(next);
+  let providerChanged = false;
+  if (next.enabled !== appliedEnabled) {
+    appliedEnabled = next.enabled;
+    enabled.checked = next.enabled;
+  }
+  if (next.targetLanguage !== appliedTargetLanguage) {
+    appliedTargetLanguage = next.targetLanguage;
+    target.value = next.targetLanguage;
+  }
+  if (next.translateMode !== appliedTranslateMode) {
+    appliedTranslateMode = next.translateMode;
+    translateMode.value = next.translateMode;
+  }
+  if (next.preferredProvider !== appliedProvider) {
+    appliedProvider = next.preferredProvider;
+    provider.value = next.preferredProvider;
+    providerChanged = true;
+  }
+  const perSiteKey = JSON.stringify(next.perSite);
+  if (perSiteKey !== appliedPerSiteKey) {
+    appliedPerSiteKey = perSiteKey;
+    applyPerSiteSettings(next);
+  }
+  applyOpenAiSettings(next);
+  applyCodexSettings(next);
+  if (providerChanged) syncProviderUi();
   const sourceKey = JSON.stringify([next.sourceLanguages, next.targetOverrides]);
   if (sourceKey === appliedSourceKey) return;
   appliedSourceKey = sourceKey;
@@ -388,6 +426,60 @@ function applySourceSettings(next: Settings): void {
   syncSourceUi();
 }
 
+function applyPerSiteSettings(next: Settings): void {
+  for (const box of siteList.querySelectorAll<HTMLInputElement>("input[data-site]")) {
+    const id = box.dataset.site as SiteId | undefined;
+    if (id) box.checked = next.perSite[id];
+  }
+}
+
+/** Leaves a field the user is typing in alone; returns whether the value is now in place. */
+function applyInputValue(input: HTMLInputElement, value: string): boolean {
+  if (input.value === value) return true;
+  if (document.activeElement === input) return false;
+  input.value = value;
+  return true;
+}
+
+function applyOpenAiSettings(next: Settings): void {
+  if (next.openaiBaseUrl !== appliedOpenAiBaseUrl) {
+    if (applyInputValue(openaiBaseUrl, next.openaiBaseUrl)) {
+      appliedOpenAiBaseUrl = next.openaiBaseUrl;
+      renderTranslationErrors();
+      if (provider.value === "openai-compatible") {
+        void refreshOpenAiPermission();
+        void refreshOpenAiModels();
+      }
+    }
+  }
+  if (next.openaiModel !== appliedOpenAiModel) {
+    if (applyInputValue(openaiModel, next.openaiModel)) {
+      appliedOpenAiModel = next.openaiModel;
+      syncOpenAiEffortOptions();
+      renderOpenAiModelPick();
+    }
+  }
+  if (next.openaiReasoningEffort !== appliedOpenAiEffort) {
+    appliedOpenAiEffort = next.openaiReasoningEffort;
+    fillEffortSelect(openaiEffort, openAiSupportedEfforts() ?? REASONING_EFFORTS, next.openaiReasoningEffort);
+    renderTranslationErrors();
+  }
+}
+
+function applyCodexSettings(next: Settings): void {
+  if (next.codexModel !== appliedCodexModel) {
+    if (applyInputValue(codexModel, next.codexModel)) {
+      appliedCodexModel = next.codexModel;
+      renderCodexModelPick();
+    }
+  }
+  if (next.codexReasoningEffort !== appliedCodexEffort) {
+    appliedCodexEffort = next.codexReasoningEffort;
+    fillEffortSelect(codexEffort, codexSupportedEfforts() ?? REASONING_EFFORTS, next.codexReasoningEffort);
+    renderTranslationErrors();
+  }
+}
+
 function syncSourceUi(): void {
   sourceList.hidden = sourceAuto.checked;
 }
@@ -506,6 +598,9 @@ codexModelPick.addEventListener("change", () => {
   renderCodexModelPick();
 });
 debouncedInput(codexModel, () => void persist({ codexModel: codexModel.value.trim() }));
+codexModelsLoad.addEventListener("click", () => {
+  void refreshCodexModels();
+});
 
 openaiEffort.addEventListener("change", () => {
   const value: EffortSetting = isReasoningEffort(openaiEffort.value) ? openaiEffort.value : "";
@@ -894,6 +989,7 @@ function renderCodexModelPick(): void {
     codexModel.value.trim(),
     codexModelsFailed,
   );
+  (codexModels.length > 0 ? codexModelPickRow : codexModelRow).append(codexModelsLoad);
   syncCodexEffortOptions();
 }
 

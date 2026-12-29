@@ -19,7 +19,7 @@
       select, input[type="text"], input[type="password"] { flex: 1; min-width: 0; }
       .model-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
       .model-row input[type="text"] { flex: 1; min-width: 0; }
-      #openai-models-load { width: auto; margin: 0; padding: 3px 8px; font-size: 12px; white-space: nowrap; }
+      #openai-models-load, #codex-models-load { width: auto; margin: 0; padding: 3px 8px; font-size: 12px; white-space: nowrap; }
       fieldset { margin: 0 0 12px; padding: 8px 10px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 6px; }
       legend { padding: 0 4px; opacity: 0.7; }
       legend button { all: unset; cursor: pointer; }
@@ -105,8 +105,15 @@
 
     <fieldset id="codex-settings" data-provider="codex">
       <legend>ChatGPT Codex</legend>
-      <label id="codex-model-pick-row" hidden><span>모델</span><select id="codex-model-pick"></select></label>
-      <label><span id="codex-model-label">모델</span><input id="codex-model" type="text" autocomplete="off" /></label>
+      <div class="model-row" id="codex-model-pick-row" hidden>
+        <span id="codex-model-pick-label">모델</span>
+        <select id="codex-model-pick" aria-labelledby="codex-model-pick-label"></select>
+      </div>
+      <div class="model-row" id="codex-model-row">
+        <span id="codex-model-label">모델</span>
+        <input id="codex-model" type="text" autocomplete="off" aria-labelledby="codex-model-label" />
+        <button id="codex-models-load" type="button">모델 불러오기</button>
+      </div>
       <p id="codex-model-error" class="hint" role="status" hidden></p>
       <label><span>추론 강도</span><select id="codex-effort"></select></label>
       <p id="codex-effort-error" class="hint" role="alert" hidden></p>
