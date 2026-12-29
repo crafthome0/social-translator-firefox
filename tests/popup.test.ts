@@ -52,6 +52,8 @@ const FAKE_API = `<script>
       async sendMessage(message) {
         if (message.kind === "openai-models") {
           window.__openaiModelsRequests = (window.__openaiModelsRequests ?? 0) + 1;
+          const delay = Number(localStorage.getItem("modelsDelay") ?? 0);
+          if (delay > 0) await new Promise((done) => setTimeout(done, delay));
           return JSON.parse(localStorage.getItem("modelsReply") ?? '{"ok":false,"error":"not mocked"}');
         }
         if (message.kind === "codex-models") {
@@ -1226,6 +1228,172 @@ for (const field of SYNCED_FIELDS) {
     });
   }
 }
+
+const countRequests = () =>
+  run<{ models: number; saves: number }>(`({ models: window.__openaiModelsRequests ?? 0, saves: window.__syncSetCalls ?? 0 })`);
+const resetRequests = () => run(`(() => { window.__openaiModelsRequests = 0; window.__syncSetCalls = 0; })()`);
+
+for (const field of SYNCED_FIELDS) {
+  test(`${field.key}: a blur that applied a remote value cancels the rest of the debounce`, async () => {
+    await openFocused(field, { echoDelay: "60" });
+    await resetRequests();
+    await run(`window.__type(${JSON.stringify(field.typed)})`);
+    await wait(50);
+    await run(`window.__remote(${JSON.stringify(field.remote)})`);
+    await wait(50);
+    await run(`document.getElementById("${field.id}").blur()`);
+    expect((await readField(field)).shown).toBe(field.remote);
+    await wait(50);
+    await run(`document.getElementById("${field.id}").focus()`);
+    await wait(50);
+    await run(`window.__remote(${JSON.stringify(`${field.remote}2`)})`);
+    await wait(500);
+    expect(await readField(field)).toEqual({ shown: field.remote, stored: `${field.remote}2` });
+    expect(await countRequests()).toEqual({ models: field.key === "openaiBaseUrl" ? 1 : 0, saves: 0 });
+    await run(`document.getElementById("${field.id}").blur()`);
+    await wait(50);
+    expect(await readField(field)).toEqual({ shown: `${field.remote}2`, stored: `${field.remote}2` });
+    await resetAll();
+  });
+
+  test(`${field.key}: saving another setting keeps a held-back remote value`, async () => {
+    await openFocused(field);
+    await run(`(() => {
+      window.__type(${JSON.stringify(field.typed)});
+      window.__remote(${JSON.stringify(field.remote)});
+    })()`);
+    await waitStored({ [field.key]: field.typed });
+    await wait(50);
+    await run(`(() => {
+      const enabled = document.getElementById("enabled");
+      enabled.checked = false;
+      enabled.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await waitStored({ enabled: false });
+    await run(`document.getElementById("${field.id}").blur()`);
+    expect((await readField(field)).shown).toBe(field.remote);
+    await wait(50);
+    expect(await readField(field)).toEqual({ shown: field.remote, stored: field.remote });
+    await resetAll();
+  });
+
+  test(`${field.key}: surrounding spaces do not hide the own echo`, async () => {
+    await openFocused(field, { echoDelay: "60" });
+    await run(`(() => {
+      window.__type(${JSON.stringify(`${field.typed} `)});
+      window.__remote(${JSON.stringify(field.remote)});
+    })()`);
+    await waitUntil(`window.__syncEchoes === 1`);
+    await run(`document.getElementById("${field.id}").blur()`);
+    await wait(100);
+    const { shown, stored } = await readField(field);
+    expect({ shown: shown.trim(), stored }).toEqual({ shown: field.typed, stored: field.typed });
+    await resetAll();
+  });
+}
+
+for (const field of SYNCED_FIELDS.filter(({ key }) => key !== "openaiBaseUrl")) {
+  const models = JSON.stringify({ ok: true, value: [{ id: "picked" }, { id: "other" }] });
+  const pick = async () => {
+    await waitUntil(`document.querySelectorAll("#${field.id}-pick option").length >= 2`);
+    await run(`(() => {
+      window.__type(${JSON.stringify(field.typed)});
+      document.getElementById("${field.id}").blur();
+      const pick = document.getElementById("${field.id}-pick");
+      pick.value = "picked";
+      pick.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+  };
+
+  test(`${field.key}: picking a model cancels the debounce of the text typed before`, async () => {
+    await openFocused(field, { modelsReply: models, codexModelsReply: models });
+    await resetRequests();
+    await pick();
+    await waitStored({ [field.key]: "picked" });
+    await run(`window.__remote(${JSON.stringify(field.remote)})`);
+    expect((await readField(field)).shown).toBe(field.remote);
+    await wait(550);
+    expect(await readField(field)).toEqual({ shown: field.remote, stored: field.remote });
+    expect((await countRequests()).saves).toBe(1);
+    await resetAll();
+  });
+
+  test(`${field.key}: a remote value shown while an own save lands stays shown and stored`, async () => {
+    await openFocused(field, { modelsReply: models, codexModelsReply: models, syncDelay: "60" });
+    await pick();
+    await run(`window.__remote(${JSON.stringify(field.remote)})`);
+    expect((await readField(field)).shown).toBe(field.remote);
+    await wait(300);
+    expect(await readField(field)).toEqual({ shown: field.remote, stored: field.remote });
+    await resetAll();
+  });
+}
+
+test("a remote URL applies at once in an inactive window while the model list is still loading", async () => {
+  const [field] = SYNCED_FIELDS;
+  await openFocused(field, { modelsDelay: "700" });
+  await resetRequests();
+  await run(`window.__type(${JSON.stringify(field.typed)})`);
+  await waitUntil(`window.__openaiModelsRequests === 1`);
+  await run(`(() => {
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event("blur"));
+    window.__remote(${JSON.stringify(field.remote)});
+  })()`);
+  expect(await readField(field)).toEqual({ shown: field.remote, stored: field.remote });
+  await resetAll();
+});
+
+test("a URL typed with surrounding spaces requests the model list once", async () => {
+  const [field] = SYNCED_FIELDS;
+  await openFocused(field, { echoDelay: "60" });
+  await resetRequests();
+  await run(`(() => {
+    window.__type(${JSON.stringify(` ${field.typed} `)});
+    document.getElementById("${field.id}").blur();
+  })()`);
+  await waitUntil(`window.__syncEchoes === 1`);
+  await wait(100);
+  expect((await readField(field)).stored).toBe(field.typed);
+  expect(await countRequests()).toEqual({ models: 1, saves: 1 });
+  await resetAll();
+});
+
+test("모델 불러오기 right after typing saves at once, binds the key and requests the model list once", async () => {
+  const [field] = SYNCED_FIELDS;
+  await openFocused(field);
+  await run(`window.__type("")`);
+  await waitStored({ openaiBaseUrl: "" });
+  await run(`(() => {
+    const key = document.getElementById("openai-api-key");
+    key.value = "sk-first";
+    key.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await wait(500);
+  expect(await readSecret()).toMatchObject({ openaiApiKey: "sk-first", openaiApiKeyOrigin: "" });
+  // A URL from another window enables the button without tying the key to it.
+  await run(`(() => {
+    document.getElementById("${field.id}").blur();
+    window.__remote(${JSON.stringify(field.remote)});
+  })()`);
+  await waitUntil(`!document.getElementById("openai-models-load").disabled`);
+  await wait(50);
+  await resetRequests();
+  await run(`(() => {
+    // The prompt stays open: the popup may be closed before it is answered.
+    const answer = new Promise((done) => { window.__answerPrompt = () => done(true); });
+    browser.permissions.request = () => answer;
+    window.__type(${JSON.stringify(field.typed)});
+    document.getElementById("openai-models-load").click();
+  })()`);
+  await wait(50);
+  expect((await readField(field)).stored).toBe(field.typed);
+  await run(`window.__answerPrompt()`);
+  await wait(550);
+  expect(await readSecret()).toMatchObject({ openaiApiKey: "sk-first", openaiApiKeyOrigin: "https://api.example.com" });
+  expect((await countRequests()).models).toBe(1);
+  await resetAll();
+});
 
 test("rapid perSite, kind, source and override changes all survive a delayed save echo", async () => {
   await resetAll();
