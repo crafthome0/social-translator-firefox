@@ -23,10 +23,16 @@ const FAKE_API = `<script>
       }
       for (const key in values) localStorage.setItem(name + key, JSON.stringify({ [key]: values[key] }));
       if (name === "sync:" && localStorage.getItem("syncEcho") === "true") {
-        window.__emitStorageChange(
-          "sync",
-          Object.fromEntries(Object.keys(values).map((key) => [key, { newValue: values[key] }])),
-        );
+        const echo = () => {
+          window.__emitStorageChange(
+            "sync",
+            Object.fromEntries(Object.keys(values).map((key) => [key, { newValue: values[key] }])),
+          );
+          window.__syncEchoes = (window.__syncEchoes ?? 0) + 1;
+        };
+        const echoDelay = Number(localStorage.getItem("echoDelay") ?? 0);
+        if (echoDelay > 0) setTimeout(echo, echoDelay);
+        else echo();
       }
     },
   });
@@ -90,12 +96,27 @@ const FAKE_API = `<script>
 let server: ReturnType<typeof Bun.serve>;
 let view: WebView;
 const run = <T>(expression: string) => view.evaluate(expression) as Promise<T>;
+/** Waits less than the 5s test timeout: an evaluate() left hanging would also fail every later test. */
+const waitUntil = async (condition: string, timeoutMs = 3000) => {
+  const met = await run<boolean>(`(async () => {
+    const deadline = Date.now() + ${timeoutMs};
+    while (!(${condition})) {
+      if (Date.now() > deadline) return false;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    return true;
+  })()`);
+  if (!met) throw new Error(`not met within ${timeoutMs}ms: ${condition}`);
+};
+/** Fake saves land late, so a test must see its own save stored before it seeds or clears storage. */
+const waitStored = (expected: Record<string, unknown>) =>
+  waitUntil(`Object.entries(${JSON.stringify(expected)}).every(
+    ([key, value]) => JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.[key] === value,
+  )`);
 const open = async () => {
   await view.navigate(server.url.href);
-  await run(`(async () => {
-    while (!document.querySelector("#cache-info").textContent) await new Promise((done) => setTimeout(done, 10));
-    await Promise.all([...document.images].map((image) => image.decode()));
-  })()`);
+  await waitUntil(`document.querySelector("#cache-info").textContent`);
+  await run(`Promise.all([...document.images].map((image) => image.decode())).then(() => undefined)`);
 };
 const visible = () =>
   run<boolean[]>(`["kind-posts", "source-auto", "site-list"].map((id) => document.getElementById(id).checkVisibility())`);
@@ -195,11 +216,7 @@ test("removes the address grant button and puts 모델 불러오기 beside the m
     localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "model-a" }] }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.querySelectorAll("#openai-model-pick option").length < 1) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`document.querySelectorAll("#openai-model-pick option").length >= 1`);
   const info = await run<{
     grant: boolean;
     grantText: boolean;
@@ -245,11 +262,7 @@ test("removes the address grant button and puts 모델 불러오기 beside the m
 
   await run(`localStorage.setItem("modelsReply", JSON.stringify({ ok: false, error: "HTTP 404" }))`);
   await open();
-  await run(`(async () => {
-    while (document.getElementById("openai-model-error").hidden) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`!document.getElementById("openai-model-error").hidden`);
   expect(
     await run<{ pickHidden: boolean; label: string | null; nextToInput: boolean }>(`(() => {
       const inputRow = document.getElementById("openai-model-row");
@@ -275,11 +288,7 @@ test("모델 불러오기 requests permission inside the click and then lists mo
     localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "model-a" }, { id: "model-b" }] }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.getElementById("openai-permission").textContent !== "허용 필요") {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`document.getElementById("openai-permission").textContent === "허용 필요"`);
   expect(await run<number>(`document.querySelectorAll("#openai-model-list option").length`)).toBe(0);
   const click = await run<{ requests: string[][]; options: number }>(`(() => {
     window.__permissionRequests = [];
@@ -291,11 +300,7 @@ test("모델 불러오기 requests permission inside the click and then lists mo
   })()`);
   expect(click.requests).toEqual([["https://llm.example.com/*"]]);
   expect(click.options).toBe(0);
-  await run(`(async () => {
-    while (document.querySelectorAll("#openai-model-list option").length < 2) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`document.querySelectorAll("#openai-model-list option").length >= 2`);
   expect(
     await run<string[]>(`[...document.querySelectorAll("#openai-model-list option")].map((option) => option.value)`),
   ).toEqual(["model-a", "model-b"]);
@@ -318,11 +323,7 @@ test("direct model typing still gets permission when the server has no model lis
     localStorage.setItem("modelsReply", JSON.stringify({ ok: false, error: "HTTP 404" }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.getElementById("openai-permission").textContent !== "허용 필요") {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`document.getElementById("openai-permission").textContent === "허용 필요"`);
   expect(await run<boolean>(`(() => {
     const input = document.getElementById("openai-model");
     input.value = "typed-model";
@@ -334,11 +335,7 @@ test("direct model typing still gets permission when the server has no model lis
     document.getElementById("openai-models-load").click();
   })()`);
   expect(await run<string[][]>(`window.__permissionRequests`)).toEqual([["https://llm.example.com/*"]]);
-  await run(`(async () => {
-    while (document.getElementById("openai-model-error").hidden) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`!document.getElementById("openai-model-error").hidden`);
   expect(await run<string>(`document.getElementById("openai-model-error").textContent`)).toBe(
     "모델 목록을 불러오지 못했어요",
   );
@@ -436,12 +433,9 @@ test("site bulk buttons change all checkboxes with one save and keep concurrent 
     enabled.checked = false;
     enabled.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await run(`(async () => {
-    while (true) {
-      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
-      if (stored && stored.enabled === false && Object.values(stored.perSite).every((value) => value === false)) break;
-      await new Promise((done) => setTimeout(done, 10));
-    }
+  await waitUntil(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+    return Boolean(stored && stored.enabled === false && Object.values(stored.perSite).every((value) => value === false));
   })()`);
   expect(
     await run<boolean>(`[...document.querySelectorAll("#site-list input[data-site]")].every((box) => !box.checked)`),
@@ -458,14 +452,11 @@ test("site bulk buttons change all checkboxes with one save and keep concurrent 
     window.__syncSetCalls = 0;
     document.getElementById("sites-on").click();
   })()`);
-  await run(`(async () => {
-    while (true) {
-      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
-      if (stored && Object.values(stored.perSite).every((value) => value === true)) break;
-      await new Promise((done) => setTimeout(done, 10));
-    }
-    await new Promise((done) => setTimeout(done, 30));
+  await waitUntil(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+    return Boolean(stored && Object.values(stored.perSite).every((value) => value === true));
   })()`);
+  await wait(30);
   expect(
     await run<boolean>(`[...document.querySelectorAll("#site-list input[data-site]")].every((box) => box.checked)`),
   ).toBe(true);
@@ -530,12 +521,9 @@ test("kind bulk buttons change all translation scope checkboxes with one save an
   expect(
     await run<boolean>(`[...document.querySelectorAll("#section-kinds input[type=checkbox]")].every((box) => !box.checked)`),
   ).toBe(true);
-  await run(`(async () => {
-    while (true) {
-      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
-      if (stored && stored.enabled === false && Object.values(stored.kinds).every((value) => value === false)) break;
-      await new Promise((done) => setTimeout(done, 10));
-    }
+  await waitUntil(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+    return Boolean(stored && stored.enabled === false && Object.values(stored.kinds).every((value) => value === false));
   })()`);
   const off = await run<{
     enabled: boolean;
@@ -561,14 +549,11 @@ test("kind bulk buttons change all translation scope checkboxes with one save an
     window.__syncSetCalls = 0;
     document.getElementById("kinds-on").click();
   })()`);
-  await run(`(async () => {
-    while (true) {
-      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
-      if (stored && Object.values(stored.kinds).every((value) => value === true) && stored.showToggle === true && stored.overrideNative === true) break;
-      await new Promise((done) => setTimeout(done, 10));
-    }
-    await new Promise((done) => setTimeout(done, 30));
+  await waitUntil(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+    return Boolean(stored && Object.values(stored.kinds).every((value) => value === true) && stored.showToggle === true && stored.overrideNative === true);
   })()`);
+  await wait(30);
   expect(
     await run<boolean>(`[...document.querySelectorAll("#section-kinds input[type=checkbox]")].every((box) => box.checked)`),
   ).toBe(true);
@@ -637,12 +622,9 @@ test("offers a 메뉴·버튼 kind checkbox in the existing row style and saves 
     box.checked = false;
     box.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await run(`(async () => {
-    while (true) {
-      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
-      if (stored?.kinds?.menus === false) break;
-      await new Promise((done) => setTimeout(done, 10));
-    }
+  await waitUntil(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+    return Boolean(stored?.kinds?.menus === false);
   })()`);
   const saved = await run<Record<string, boolean>>(
     `JSON.parse(localStorage.getItem("sync:settings")).settings.kinds`,
@@ -676,12 +658,8 @@ test("a separate popup saves only the changed kind and keeps concurrent changes"
     box.checked = false;
     box.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await run(`(async () => {
-    while (JSON.parse(localStorage.getItem("sync:settings")).settings.kinds.hashtags !== false) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-    await new Promise((done) => setTimeout(done, 30));
-  })()`);
+  await waitUntil(`JSON.parse(localStorage.getItem("sync:settings")).settings.kinds.hashtags === false`);
+  await wait(30);
   expect(await run<Record<string, boolean>>(`JSON.parse(localStorage.getItem("sync:settings")).settings.kinds`)).toEqual({
     posts: true,
     bios: true,
@@ -809,12 +787,8 @@ test("a separate popup saves only the changed source language and override and k
     box.checked = true;
     box.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await run(`(async () => {
-    while (!(JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages ?? []).includes("fr")) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-    await new Promise((done) => setTimeout(done, 30));
-  })()`);
+  await waitUntil(`(JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages ?? []).includes("fr")`);
+  await wait(30);
   expect(
     await run<{ sourceLanguages: string[]; targetOverrides: Record<string, string> }>(`({
       sourceLanguages: JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages,
@@ -834,12 +808,8 @@ test("a separate popup saves only the changed source language and override and k
     into.value = "en";
     into.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await run(`(async () => {
-    while (JSON.parse(localStorage.getItem("sync:settings")).settings.targetOverrides?.fr !== "en") {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-    await new Promise((done) => setTimeout(done, 30));
-  })()`);
+  await waitUntil(`JSON.parse(localStorage.getItem("sync:settings")).settings.targetOverrides?.fr === "en"`);
+  await wait(30);
   expect(
     await run<{ sourceLanguages: string[]; targetOverrides: Record<string, string> }>(`({
       sourceLanguages: JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages,
@@ -859,12 +829,8 @@ test("a separate popup saves only the changed source language and override and k
     auto.checked = true;
     auto.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await run(`(async () => {
-    while ((JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages ?? []).length !== 0) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-    await new Promise((done) => setTimeout(done, 30));
-  })()`);
+  await waitUntil(`(JSON.parse(localStorage.getItem("sync:settings")).settings.sourceLanguages ?? []).length === 0`);
+  await wait(30);
   expect(
     await run<Record<string, string>>(`JSON.parse(localStorage.getItem("sync:settings")).settings.targetOverrides`),
   ).toEqual({ ja: "en", zh: "ko", de: "ja", fr: "en", es: "pt" });
@@ -1110,6 +1076,157 @@ test("a remote change skipped during a pending debounce applies once the save fi
   await resetAll();
 });
 
+const SYNCED_FIELDS = [
+  { id: "openai-base-url", key: "openaiBaseUrl", old: "https://old.example.co/v1", remote: "https://remote.example.co/v1", first: "https://api.example.co", typed: "https://api.example.com/v1" },
+  { id: "openai-model", key: "openaiModel", old: "old-model", remote: "remote-model", first: "gpt", typed: "gpt-typed" },
+  { id: "codex-model", key: "codexModel", old: "old-codex", remote: "remote-codex", first: "codex", typed: "codex-typed" },
+] as const;
+type SyncedField = (typeof SYNCED_FIELDS)[number];
+
+/** Opens the popup focused on one field, with own saves echoed back like the real storage does. */
+const openFocused = async (field: SyncedField, storage: Record<string, string> = {}) => {
+  await resetAll();
+  await run(`(() => {
+    localStorage.setItem("sync:settings", JSON.stringify({ settings: ${JSON.stringify({
+      preferredProvider: field.key === "codexModel" ? "codex" : "openai-compatible",
+      ...Object.fromEntries(SYNCED_FIELDS.map(({ key, old }) => [key, old])),
+    })} }));
+    localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [] }));
+    localStorage.setItem("codexModelsReply", JSON.stringify({ ok: true, value: [] }));
+    localStorage.setItem("codexStatusReply", JSON.stringify({ ok: true, value: { loggedIn: true } }));
+    localStorage.setItem("syncEcho", "true");
+    for (const [key, value] of Object.entries(${JSON.stringify(storage)})) localStorage.setItem(key, value);
+  })()`);
+  await open();
+  if (field.key === "codexModel") await waitUntil(`window.__codexModelsRequests === 1`);
+  await run(`(() => {
+    document.hasFocus = () => true;
+    const input = document.getElementById("${field.id}");
+    input.focus();
+    window.__type = (value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    window.__remote = (value) => {
+      const settings = { ...JSON.parse(localStorage.getItem("sync:settings")).settings, ${field.key}: value };
+      localStorage.setItem("sync:settings", JSON.stringify({ settings }));
+      window.__emitStorageChange("sync", { settings: { newValue: settings } });
+    };
+  })()`);
+  expect(await run<string>(`document.activeElement.id`)).toBe(field.id);
+};
+const readField = (field: SyncedField) =>
+  run<{ shown: string; stored: string }>(`({
+    shown: document.getElementById("${field.id}").value,
+    stored: JSON.parse(localStorage.getItem("sync:settings")).settings.${field.key},
+  })`);
+const loadModels = async (field: SyncedField) => {
+  const provider = field.key === "codexModel" ? "codex" : "openai";
+  await run(`(() => {
+    window.__permissionRequests = [];
+    window.__${provider}ModelsRequests = 0;
+    document.getElementById("${provider}-models-load").click();
+  })()`);
+  await waitUntil(`window.__${provider}ModelsRequests > 0`);
+  await wait(100);
+};
+
+for (const field of SYNCED_FIELDS) {
+  for (const [timing, storage] of [
+    ["before the save resolves", { syncDelay: "60" }],
+    ["after the save resolved", { echoDelay: "60" }],
+  ] as const) {
+    test(`${field.key}: an own save echoed ${timing} never replaces what the user typed next`, async () => {
+      await openFocused(field, storage);
+      await run(`window.__type(${JSON.stringify(field.first)})`);
+      await waitUntil(`(() => {
+        if (window.__syncSetCalls !== 1) return false;
+        window.__type(${JSON.stringify(field.typed)});
+        return true;
+      })()`);
+      expect(await run<number>(`window.__syncEchoes ?? 0`)).toBe(0);
+      await waitUntil(`window.__syncEchoes === 1`);
+      await run(`document.getElementById("${field.id}").blur()`);
+      expect((await readField(field)).shown).toBe(field.typed);
+      await loadModels(field);
+      if (field.key === "openaiBaseUrl") {
+        expect(await run<string[][]>(`window.__permissionRequests`)).toEqual([["https://api.example.com/*"]]);
+      }
+      await waitStored({ [field.key]: field.typed });
+      await wait(550);
+      expect(await readField(field)).toEqual({ shown: field.typed, stored: field.typed });
+      await resetAll();
+    });
+  }
+
+  test(`${field.key}: typing after a remote change arrived keeps the typed value when the window goes inactive`, async () => {
+    await openFocused(field);
+    await run(`(() => {
+      window.__remote(${JSON.stringify(field.remote)});
+      window.__type(${JSON.stringify(field.typed)});
+      // Another setting saved meanwhile reports the same remote value once more.
+      const enabled = document.getElementById("enabled");
+      enabled.checked = false;
+      enabled.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await wait(50);
+    await run(`(() => {
+      document.hasFocus = () => false;
+      window.dispatchEvent(new Event("blur"));
+    })()`);
+    expect((await readField(field)).shown).toBe(field.typed);
+    await wait(550);
+    expect(await readField(field)).toEqual({ shown: field.typed, stored: field.typed });
+    await resetAll();
+  });
+
+  test(`${field.key}: a remote change that was undone is neither shown nor saved`, async () => {
+    await openFocused(field);
+    await run(`(() => {
+      window.__remote(${JSON.stringify(field.remote)});
+      window.__remote(${JSON.stringify(field.old)});
+      document.getElementById("${field.id}").blur();
+    })()`);
+    expect((await readField(field)).shown).toBe(field.old);
+    await loadModels(field);
+    expect(await readField(field)).toEqual({ shown: field.old, stored: field.old });
+
+    await run(`(() => {
+      document.getElementById("${field.id}").focus();
+      window.__type(${JSON.stringify(field.typed)});
+      window.__remote(${JSON.stringify(field.remote)});
+      window.__remote(${JSON.stringify(field.old)});
+    })()`);
+    await wait(550);
+    await run(`document.getElementById("${field.id}").blur()`);
+    await wait(50);
+    expect(await readField(field)).toEqual({ shown: field.typed, stored: field.typed });
+    await resetAll();
+  });
+
+  for (const [name, echoDelay, blurAfter, winner] of [
+    ["blur before the save", "0", 100, field.remote],
+    ["blur after the save", "0", 550, field.remote],
+    // The late echo proves the typed value was written last.
+    ["own echo after the save finished", "60", 550, field.typed],
+  ] as const) {
+    test(`${field.key}: a remote change during a debounce leaves field and storage equal, ${name}`, async () => {
+      await openFocused(field, { echoDelay });
+      await run(`(() => {
+        window.__type(${JSON.stringify(field.typed)});
+        window.__remote(${JSON.stringify(field.remote)});
+      })()`);
+      expect((await readField(field)).shown).toBe(field.typed);
+      await wait(blurAfter);
+      await run(`document.getElementById("${field.id}").blur()`);
+      expect((await readField(field)).shown).toBe(winner);
+      await wait(550);
+      expect(await readField(field)).toEqual({ shown: winner, stored: winner });
+      await resetAll();
+    });
+  }
+}
+
 test("rapid perSite, kind, source and override changes all survive a delayed save echo", async () => {
   await resetAll();
   await run(`(() => {
@@ -1250,11 +1367,7 @@ test("offers server models in the model input datalist and falls back to free ty
     localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-a" }, { id: "gpt-b" }] }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.querySelectorAll("#openai-model-list option").length < 2) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`document.querySelectorAll("#openai-model-list option").length >= 2`);
   expect(await run<string | null>(`document.getElementById("openai-model").getAttribute("list")`)).toBe("openai-model-list");
   expect(await run<string[]>(`[...document.querySelectorAll("#openai-model-list option")].map((option) => option.value)`)).toEqual(["gpt-a", "gpt-b"]);
   expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("custom-model");
@@ -1269,6 +1382,7 @@ test("offers server models in the model input datalist and falls back to free ty
     input.dispatchEvent(new Event("input", { bubbles: true }));
     return input.disabled === false && input.value === "typed-model";
   })()`)).toBe(true);
+  await waitStored({ openaiModel: "typed-model" });
   await run(`localStorage.clear()`);
 });
 
@@ -1298,12 +1412,9 @@ test("effort selects default to 기본값, save choices, and follow model suppor
     codex.value = "low";
     codex.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await run(`(async () => {
-    while (true) {
-      const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
-      if (stored?.openaiReasoningEffort === "high" && stored?.codexReasoningEffort === "low") break;
-      await new Promise((done) => setTimeout(done, 10));
-    }
+  await waitUntil(`(() => {
+    const stored = JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings;
+    return Boolean(stored?.openaiReasoningEffort === "high" && stored?.codexReasoningEffort === "low");
   })()`);
 
   await run(`(() => {
@@ -1326,11 +1437,7 @@ test("effort selects default to 기본값, save choices, and follow model suppor
     }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.querySelectorAll("#openai-effort option").length !== 3) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`document.querySelectorAll("#openai-effort option").length === 3`);
   expect(
     await run<string[]>(`[...document.querySelectorAll("#openai-effort option")].map((option) => option.value)`),
   ).toEqual(["", "low", "high"]);
@@ -1369,6 +1476,7 @@ test("effort selects default to 기본값, save choices, and follow model suppor
   expect(
     await run<string[]>(`[...document.querySelectorAll("#openai-effort option")].map((option) => option.value)`),
   ).toEqual(["", ...efforts]);
+  await waitStored({ openaiModel: "gpt-c", openaiReasoningEffort: "" });
   await run(`localStorage.clear()`);
 });
 
@@ -1398,11 +1506,7 @@ test("shows a server effort rejection in the popup and hides it when the selecti
     }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.getElementById("openai-effort-error").hidden) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`!document.getElementById("openai-effort-error").hidden`);
   expect(await run<string>(`document.getElementById("openai-effort-error").textContent`)).toContain("HTTP 400");
   expect(await run<boolean>(`document.getElementById("openai-effort-error").checkVisibility()`)).toBe(true);
 
@@ -1412,6 +1516,7 @@ test("shows a server effort rejection in the popup and hides it when the selecti
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
   expect(await run<boolean>(`document.getElementById("openai-effort-error").hidden`)).toBe(true);
+  await waitStored({ openaiReasoningEffort: "low" });
 
   await run(`(() => {
     localStorage.setItem("sync:settings", JSON.stringify({
@@ -1432,11 +1537,7 @@ test("shows a server effort rejection in the popup and hides it when the selecti
     }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.getElementById("codex-effort-error").hidden) {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`!document.getElementById("codex-effort-error").hidden`);
   expect(await run<string>(`document.getElementById("codex-effort-error").textContent`)).toContain("HTTP 400");
   expect(await run<boolean>(`document.getElementById("codex-effort-error").checkVisibility()`)).toBe(true);
 
@@ -1446,6 +1547,7 @@ test("shows a server effort rejection in the popup and hides it when the selecti
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
   expect(await run<boolean>(`document.getElementById("codex-effort-error").hidden`)).toBe(true);
+  await waitStored({ codexReasoningEffort: "low" });
   await run(`localStorage.clear()`);
 });
 
@@ -1511,9 +1613,7 @@ test("offers all server models in a picker even when a model is already set, kee
     localStorage.setItem("modelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-a" }, { id: "gpt-b" }] }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.querySelectorAll("#openai-model-pick option").length < 3) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`document.querySelectorAll("#openai-model-pick option").length >= 3`);
   expect(await run<boolean>(`document.getElementById("openai-model-pick-row").checkVisibility()`)).toBe(true);
   expect(await run<string>(`document.getElementById("openai-model-label").textContent`)).toBe("직접 입력");
   expect(
@@ -1529,11 +1629,7 @@ test("offers all server models in a picker even when a model is already set, kee
     pick.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
   expect(await run<string>(`document.getElementById("openai-model").value`)).toBe("gpt-b");
-  await run(`(async () => {
-    while (JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.openaiModel !== "gpt-b") {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.openaiModel === "gpt-b"`);
 
   await run(`(() => {
     const input = document.getElementById("openai-model");
@@ -1544,17 +1640,11 @@ test("offers all server models in a picker even when a model is already set, kee
     await run<string[]>(`[...document.querySelectorAll("#openai-model-pick option")].map((option) => option.value)`),
   ).toEqual(["typed-model", "gpt-a", "gpt-b"]);
   expect(await run<string>(`document.getElementById("openai-model-pick").value`)).toBe("typed-model");
-  await run(`(async () => {
-    while (JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.openaiModel !== "typed-model") {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.openaiModel === "typed-model"`);
 
   await run(`localStorage.setItem("modelsReply", JSON.stringify({ ok: false, error: "HTTP 404" }))`);
   await open();
-  await run(`(async () => {
-    while (document.getElementById("openai-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`!document.getElementById("openai-model-error").hidden`);
   expect(await run<boolean>(`document.getElementById("openai-model-pick-row").checkVisibility()`)).toBe(false);
   expect(await run<string>(`document.getElementById("openai-model-label").textContent`)).toBe("모델");
   expect(await run<string>(`document.getElementById("openai-model-error").textContent`)).toBe(
@@ -1587,9 +1677,7 @@ test("offers the Codex model list in a picker with direct typing and a short fai
     }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.querySelectorAll("#codex-model-pick option").length < 2) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`document.querySelectorAll("#codex-model-pick option").length >= 2`);
   expect(await run<boolean>(`document.getElementById("codex-model-pick-row").checkVisibility()`)).toBe(true);
   expect(await run<string>(`document.getElementById("codex-model-label").textContent`)).toBe("직접 입력");
   expect(
@@ -1610,11 +1698,7 @@ test("offers the Codex model list in a picker with direct typing and a short fai
   expect(
     await run<string[]>(`[...document.querySelectorAll("#codex-effort option")].map((option) => option.value)`),
   ).toEqual(["", "medium"]);
-  await run(`(async () => {
-    while (JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.codexModel !== "gpt-6.2-sol") {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.codexModel === "gpt-6.2-sol"`);
 
   await run(`(() => {
     const input = document.getElementById("codex-model");
@@ -1628,17 +1712,11 @@ test("offers the Codex model list in a picker with direct typing and a short fai
   expect(
     await run<string[]>(`[...document.querySelectorAll("#codex-effort option")].map((option) => option.value)`),
   ).toEqual(["", "none", "minimal", "low", "medium", "high", "xhigh", "max"]);
-  await run(`(async () => {
-    while (JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.codexModel !== "custom-codex") {
-      await new Promise((done) => setTimeout(done, 10));
-    }
-  })()`);
+  await waitUntil(`JSON.parse(localStorage.getItem("sync:settings") ?? "{}").settings?.codexModel === "custom-codex"`);
 
   await run(`localStorage.setItem("codexModelsReply", JSON.stringify({ ok: false, error: "HTTP 500" }))`);
   await open();
-  await run(`(async () => {
-    while (document.getElementById("codex-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`!document.getElementById("codex-model-error").hidden`);
   expect(await run<boolean>(`document.getElementById("codex-model-pick-row").checkVisibility()`)).toBe(false);
   expect(await run<string>(`document.getElementById("codex-model-label").textContent`)).toBe("모델");
   expect(await run<string>(`document.getElementById("codex-model-error").textContent`)).toBe(
@@ -1665,9 +1743,7 @@ test("Codex section puts 모델 불러오기 beside the model field and reloads 
     localStorage.setItem("codexModelsReply", JSON.stringify({ ok: true, value: [{ id: "gpt-6.3-astra" }] }));
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.querySelectorAll("#codex-model-pick option").length < 1) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`document.querySelectorAll("#codex-model-pick option").length >= 1`);
   expect(
     await run<{
       button: string | null;
@@ -1707,9 +1783,7 @@ test("Codex section puts 모델 불러오기 beside the model field and reloads 
     }));
     document.getElementById("codex-models-load").click();
   })()`);
-  await run(`(async () => {
-    while (document.querySelectorAll("#codex-model-pick option").length < 2) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`document.querySelectorAll("#codex-model-pick option").length >= 2`);
   expect(
     await run<string[]>(`[...document.querySelectorAll("#codex-model-pick option")].map((option) => option.value)`),
   ).toEqual(["gpt-6.3-astra", "gpt-6.2-sol"]);
@@ -1718,9 +1792,7 @@ test("Codex section puts 모델 불러오기 beside the model field and reloads 
     localStorage.setItem("codexModelsReply", JSON.stringify({ ok: false, error: "HTTP 500" }));
     document.getElementById("codex-models-load").click();
   })()`);
-  await run(`(async () => {
-    while (document.getElementById("codex-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`!document.getElementById("codex-model-error").hidden`);
   expect(
     await run<{ pickHidden: boolean; label: string | null; error: string; nextToInput: boolean }>(`(() => {
       const inputRow = document.getElementById("codex-model-row");
@@ -1752,9 +1824,7 @@ test("Codex 모델 불러오기 distinguishes login and permission failures and 
   })()`);
   await open();
   await run(`document.getElementById("codex-models-load").click()`);
-  await run(`(async () => {
-    while (document.getElementById("codex-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`!document.getElementById("codex-model-error").hidden`);
   expect(await run<string>(`document.getElementById("codex-model-error").textContent`)).toBe(
     "로그인이 필요해요",
   );
@@ -1770,10 +1840,8 @@ test("Codex 모델 불러오기 distinguishes login and permission failures and 
     localStorage.setItem("permissionGranted", "false");
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.getElementById("codex-status").textContent !== "로그인됨") await new Promise((done) => setTimeout(done, 10));
-    while (document.getElementById("codex-model-error").hidden) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`document.getElementById("codex-status").textContent === "로그인됨"`);
+  await waitUntil(`!document.getElementById("codex-model-error").hidden`);
   expect(await run<string>(`document.getElementById("codex-model-error").textContent`)).toBe(
     "권한이 필요해요",
   );
@@ -1782,9 +1850,7 @@ test("Codex 모델 불러오기 distinguishes login and permission failures and 
     window.__codexModelsRequests = 0;
     document.getElementById("codex-models-load").click();
   })()`);
-  await run(`(async () => {
-    while (document.querySelectorAll("#codex-model-pick option").length < 1) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`document.querySelectorAll("#codex-model-pick option").length >= 1`);
   expect(await run<string[][]>(`window.__permissionRequests`)).toEqual([
     ["https://auth.openai.com/*", "https://chatgpt.com/*"],
   ]);
@@ -1804,9 +1870,7 @@ test("Codex 모델 불러오기 disables the button while a request is in flight
     localStorage.setItem("codexModelsDelay", "120");
   })()`);
   await open();
-  await run(`(async () => {
-    while (document.querySelectorAll("#codex-model-pick option").length < 1) await new Promise((done) => setTimeout(done, 10));
-  })()`);
+  await waitUntil(`document.querySelectorAll("#codex-model-pick option").length >= 1`);
   const states = await run<boolean[]>(`(() => {
     window.__codexModelsRequests = 0;
     window.__permissionRequests = [];

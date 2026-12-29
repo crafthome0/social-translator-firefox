@@ -191,10 +191,7 @@ let appliedTargetLanguage = settings.targetLanguage;
 let appliedTranslateMode = settings.translateMode;
 let appliedProvider = settings.preferredProvider;
 let appliedPerSiteKey = JSON.stringify(settings.perSite);
-let appliedOpenAiBaseUrl = settings.openaiBaseUrl;
-let appliedOpenAiModel = settings.openaiModel;
 let appliedOpenAiEffort = settings.openaiReasoningEffort;
-let appliedCodexModel = settings.codexModel;
 let appliedCodexEffort = settings.codexReasoningEffort;
 const secrets = await loadSecrets();
 const savedOpenAiOrigin = originOf(settings.openaiBaseUrl);
@@ -236,7 +233,10 @@ let codexModelsLoading = false;
 let codexLoggedIn = false;
 let codexWasLoggedIn = false;
 let lastError: TranslationErrorInfo | null = null;
-const pendingRemoteValues = new Map<HTMLInputElement, string>();
+const openaiBaseUrlSync = syncedInput(openaiBaseUrl, "openaiBaseUrl", refreshOpenAiBaseUrl);
+const openaiModelSync = syncedInput(openaiModel, "openaiModel", refreshOpenAiModelUi);
+const codexModelSync = syncedInput(codexModel, "codexModel", renderCodexModelPick);
+const syncedInputs = [openaiBaseUrlSync, openaiModelSync, codexModelSync];
 const debouncingInputs = new Set<HTMLInputElement>();
 
 buildSourceRows();
@@ -443,28 +443,86 @@ function applyPerSiteSettings(next: Settings): void {
   }
 }
 
-type SyncedApplyResult = "changed" | "same" | "deferred";
+/** A text field kept in step with storage without disturbing the user's typing. */
+interface SyncedInput {
+  input: HTMLInputElement;
+  key: "openaiBaseUrl" | "openaiModel" | "codexModel";
+  /** Updates what depends on the field after a remote value replaced it. */
+  refresh: () => void;
+  /** Last value storage reported. */
+  stored: string;
+  /** Stored value the field's current text started from. */
+  base: string;
+  /** Remote value held back until the user is done with the field. */
+  pending: string | undefined;
+  /** Values this popup saved whose change notification has not arrived yet, oldest first. */
+  ownSaves: string[];
+}
+
+function syncedInput(input: HTMLInputElement, key: SyncedInput["key"], refresh: () => void): SyncedInput {
+  return { input, key, refresh, stored: settings[key], base: settings[key], pending: undefined, ownSaves: [] };
+}
 
 function isInputEditing(input: HTMLInputElement): boolean {
   return (document.hasFocus() && document.activeElement === input) || debouncingInputs.has(input);
 }
 
-function applySyncedInput(input: HTMLInputElement, value: string): SyncedApplyResult {
-  if (input.value === value) {
-    if (pendingRemoteValues.get(input) === value) pendingRemoteValues.delete(input);
-    return "same";
+/** Takes a stored value into the field; true when the field's text changed. */
+function applySyncedInput(state: SyncedInput, value: string): boolean {
+  const { input } = state;
+  const own = state.ownSaves.indexOf(value);
+  const changed = value !== state.stored;
+  state.stored = value;
+  if (own >= 0) {
+    state.ownSaves.splice(0, own + 1);
+    state.base = value;
+    // A newer save of ours, or the end of the debounce, settles the field.
+    if (state.ownSaves.length > 0 || debouncingInputs.has(input)) return false;
   }
+  if (value === input.value) {
+    state.base = value;
+    state.pending = undefined;
+    return false;
+  }
+  if (own < 0 && !changed) return false;
   if (isInputEditing(input)) {
-    pendingRemoteValues.set(input, value);
-    return "deferred";
+    // An own echo is only older typing; a remote value back at the base is an undone change.
+    if (own < 0) state.pending = value === state.base ? undefined : value;
+    return false;
   }
-  pendingRemoteValues.delete(input);
+  state.base = value;
+  state.pending = undefined;
   input.value = value;
-  return "changed";
+  return true;
 }
 
-function applyOpenAiBaseUrl(value: string, refreshModels = true): void {
-  appliedOpenAiBaseUrl = value;
+/** The user set the field, which outranks every stored value seen so far. */
+function markUserEdit(state: SyncedInput): void {
+  state.base = state.stored;
+  state.pending = undefined;
+}
+
+async function saveSyncedInput(state: SyncedInput): Promise<void> {
+  const { key, ownSaves } = state;
+  const value = state.input.value.trim();
+  const forget = (): void => {
+    const index = ownSaves.lastIndexOf(value);
+    if (index >= 0) ownSaves.splice(index, 1);
+  };
+  ownSaves.push(value);
+  try {
+    await saveSettings((current) => {
+      // Storage reports no change for an equal value, so no echo would come.
+      if (current[key] === value) forget();
+      return { ...current, [key]: value };
+    });
+  } catch (error) {
+    forget();
+    throw error;
+  }
+}
+
+function refreshOpenAiBaseUrl(refreshModels = true): void {
   renderTranslationErrors();
   if (refreshModels && provider.value === "openai-compatible") {
     void refreshOpenAiPermission();
@@ -472,49 +530,27 @@ function applyOpenAiBaseUrl(value: string, refreshModels = true): void {
   }
 }
 
-function applyOpenAiModel(value: string): void {
-  appliedOpenAiModel = value;
+function refreshOpenAiModelUi(): void {
   syncOpenAiEffortOptions();
   renderOpenAiModelPick();
 }
 
-function applyCodexModel(value: string): void {
-  appliedCodexModel = value;
-  renderCodexModelPick();
-}
-
-function flushPendingRemote(input: HTMLInputElement, options: { force?: boolean; save?: boolean } = {}): void {
-  const value = pendingRemoteValues.get(input);
-  if (value === undefined) return;
-  if (!options.force && isInputEditing(input)) return;
-  pendingRemoteValues.delete(input);
-  if (input === openaiBaseUrl) {
-    openaiBaseUrl.value = value;
-    applyOpenAiBaseUrl(value);
-  } else if (input === openaiModel) {
-    openaiModel.value = value;
-    applyOpenAiModel(value);
-  } else if (input === codexModel) {
-    codexModel.value = value;
-    applyCodexModel(value);
-  }
-  if (options.save) {
-    if (input === openaiBaseUrl) void persist({ openaiBaseUrl: value });
-    else if (input === openaiModel) void persist({ openaiModel: value });
-    else if (input === codexModel) void persist({ codexModel: value });
-  }
+function flushPendingRemote(state: SyncedInput, force = false): void {
+  const { input, pending } = state;
+  if (pending === undefined) return;
+  if (!force && isInputEditing(input)) return;
+  // Our own save may have replaced the remote value in storage meanwhile.
+  const overwritten = state.stored !== pending || state.ownSaves.length > 0;
+  state.base = pending;
+  state.pending = undefined;
+  input.value = pending;
+  state.refresh();
+  if (overwritten) void saveSyncedInput(state);
 }
 
 function applyOpenAiSettings(next: Settings, refreshModels = true): void {
-  if (next.openaiBaseUrl !== appliedOpenAiBaseUrl) {
-    const result = applySyncedInput(openaiBaseUrl, next.openaiBaseUrl);
-    if (result === "changed") applyOpenAiBaseUrl(next.openaiBaseUrl, refreshModels);
-    else if (result === "same") appliedOpenAiBaseUrl = next.openaiBaseUrl;
-  }
-  if (next.openaiModel !== appliedOpenAiModel) {
-    const result = applySyncedInput(openaiModel, next.openaiModel);
-    if (result !== "deferred") applyOpenAiModel(next.openaiModel);
-  }
+  if (applySyncedInput(openaiBaseUrlSync, next.openaiBaseUrl)) refreshOpenAiBaseUrl(refreshModels);
+  if (applySyncedInput(openaiModelSync, next.openaiModel)) refreshOpenAiModelUi();
   if (next.openaiReasoningEffort !== appliedOpenAiEffort) {
     appliedOpenAiEffort = next.openaiReasoningEffort;
     fillEffortSelect(openaiEffort, openAiSupportedEfforts() ?? REASONING_EFFORTS, next.openaiReasoningEffort);
@@ -523,10 +559,7 @@ function applyOpenAiSettings(next: Settings, refreshModels = true): void {
 }
 
 function applyCodexSettings(next: Settings): void {
-  if (next.codexModel !== appliedCodexModel) {
-    const result = applySyncedInput(codexModel, next.codexModel);
-    if (result !== "deferred") applyCodexModel(next.codexModel);
-  }
+  if (applySyncedInput(codexModelSync, next.codexModel)) renderCodexModelPick();
   if (next.codexReasoningEffort !== appliedCodexEffort) {
     appliedCodexEffort = next.codexReasoningEffort;
     fillEffortSelect(codexEffort, codexSupportedEfforts() ?? REASONING_EFFORTS, next.codexReasoningEffort);
@@ -567,7 +600,8 @@ function debouncedInput(input: HTMLInputElement, run: () => void | Promise<unkno
         } finally {
           if (current === generation) {
             debouncingInputs.delete(input);
-            flushPendingRemote(input, { save: true });
+            const state = syncedInputs.find((synced) => synced.input === input);
+            if (state) flushPendingRemote(state);
           }
         }
       })();
@@ -575,11 +609,12 @@ function debouncedInput(input: HTMLInputElement, run: () => void | Promise<unkno
   });
 }
 
-for (const input of [openaiBaseUrl, openaiModel, codexModel]) {
-  input.addEventListener("blur", () => flushPendingRemote(input, { force: true }));
+for (const state of syncedInputs) {
+  state.input.addEventListener("input", () => markUserEdit(state));
+  state.input.addEventListener("blur", () => flushPendingRemote(state, true));
 }
 window.addEventListener("blur", () => {
-  for (const input of [openaiBaseUrl, openaiModel, codexModel]) flushPendingRemote(input);
+  for (const state of syncedInputs) flushPendingRemote(state);
 });
 
 enabled.addEventListener("change", () => void persist({ enabled: enabled.checked }));
@@ -626,7 +661,7 @@ async function saveOpenAiKey(): Promise<void> {
 }
 debouncedInput(openaiBaseUrl, async () => {
   const baseUrl = openaiBaseUrl.value.trim();
-  await persist({ openaiBaseUrl: baseUrl });
+  await saveSyncedInput(openaiBaseUrlSync);
   const origin = originOf(baseUrl);
   const stored = await loadSecrets();
   if (
@@ -653,11 +688,12 @@ openaiModel.addEventListener("input", () => {
 openaiModelPick.addEventListener("change", () => {
   if (!openaiModelPick.value) return;
   openaiModel.value = openaiModelPick.value;
-  void persist({ openaiModel: openaiModel.value.trim() });
+  markUserEdit(openaiModelSync);
+  void saveSyncedInput(openaiModelSync);
   syncOpenAiEffortOptions();
   renderOpenAiModelPick();
 });
-debouncedInput(openaiModel, () => persist({ openaiModel: openaiModel.value.trim() }));
+debouncedInput(openaiModel, () => saveSyncedInput(openaiModelSync));
 codexModel.addEventListener("input", () => {
   renderTranslationErrors();
   renderCodexModelPick();
@@ -665,11 +701,12 @@ codexModel.addEventListener("input", () => {
 codexModelPick.addEventListener("change", () => {
   if (!codexModelPick.value) return;
   codexModel.value = codexModelPick.value;
-  void persist({ codexModel: codexModel.value.trim() });
+  markUserEdit(codexModelSync);
+  void saveSyncedInput(codexModelSync);
   renderTranslationErrors();
   renderCodexModelPick();
 });
-debouncedInput(codexModel, () => persist({ codexModel: codexModel.value.trim() }));
+debouncedInput(codexModel, () => saveSyncedInput(codexModelSync));
 codexModelsLoad.addEventListener("click", () => {
   if (codexModelsLoading) return;
   setCodexModelsLoading(true);
@@ -692,11 +729,11 @@ codexEffort.addEventListener("change", () => {
 });
 
 openaiModelsLoad.addEventListener("click", () => {
-  const pending = pendingRemoteValues.get(openaiBaseUrl);
+  const { pending } = openaiBaseUrlSync;
   if (pending !== undefined) {
-    pendingRemoteValues.delete(openaiBaseUrl);
+    openaiBaseUrlSync.base = pending;
+    openaiBaseUrlSync.pending = undefined;
     openaiBaseUrl.value = pending;
-    appliedOpenAiBaseUrl = pending;
     renderTranslationErrors();
   }
   const pattern = originPattern(openaiBaseUrl.value);
@@ -706,7 +743,7 @@ openaiModelsLoad.addEventListener("click", () => {
   const permission = ext().permissions.request({ origins: [pattern] }).catch(() => false);
   void (async () => {
     await permission;
-    await persist({ openaiBaseUrl: openaiBaseUrl.value.trim() });
+    await saveSyncedInput(openaiBaseUrlSync);
     if (openaiKeyDirty) {
       openaiKeyDirty = false;
       await saveOpenAiKey();
