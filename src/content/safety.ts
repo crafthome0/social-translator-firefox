@@ -23,6 +23,9 @@ const EDITOR_SELECTOR = [
   ".cke_editable",
 ].join(",");
 
+/** Holds text that is no part of what a page says. */
+export const NOT_TEXT = "script, style, noscript, template, svg, textarea, select, title";
+
 /** Form fields: a textarea's draft is a text node, so these are never even read. */
 const FIELD_SELECTOR = 'input, textarea, select, option, [autocomplete="one-time-code"]';
 

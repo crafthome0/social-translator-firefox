@@ -64,7 +64,8 @@ export function findRegions(adapter: PlatformAdapter, roots: readonly ParentNode
     }
   }
   return (el) => {
-    for (let at: Element | null = el; boxes.size > 0 && at; at = at.parentElement) if (boxes.has(at)) return "text";
-    return el.closest(MENU) ? "labels" : elsewhere;
+    for (let at: Element | null = el; boxes.size > 0 && at; at = at.parentElement ?? at.ownerDocument.defaultView?.frameElement ?? null) if (boxes.has(at)) return "text";
+    if (el.closest(MENU)) return "labels";
+    return adapter.isMail && el.ownerDocument !== document ? "shop" : elsewhere;
   };
 }

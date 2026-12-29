@@ -269,9 +269,12 @@ function lendLabels(event: Event): void {
   const path = event.composedPath().filter((node): node is HTMLElement => isElement(node as Node));
   const { quoteControls } = adapter;
   const key = "key" in event ? event.key : undefined;
-  const quotes = quoteControls !== undefined && quoteControls !== "*" && (key === "r" ? !path.some(isEditable) : path.some((el) => el.matches(quoteControls)));
-  // Any other key only types, as a space does in a field.
-  if (!quotes && key !== undefined && key !== "Enter" && !(key === " " && !path.some(isTyped))) return;
+  // Any other key only types or moves on, as a space does in a field.
+  const isPress = key === undefined || key === "Enter" || (key === " " && !path.some(isTyped));
+  // The key for a reply, whatever it writes on the reader's keyboard.
+  const isReplyKey = key !== undefined && (key === "r" || ("code" in event && event.code === "KeyR"));
+  const quotes = quoteControls !== undefined && quoteControls !== "*" && (isReplyKey ? !path.some(isEditable) : isPress && path.some((el) => el.matches(quoteControls)));
+  if (!quotes && !isPress) return;
 
   const pressed = path.find((el) => el.matches(PRESSABLE)) ?? path.filter((el) => getComputedStyle(el).cursor === "pointer").at(-1);
   // A press on plain text begins or ends a selection, which writing to that text would undo.
@@ -347,8 +350,8 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   }
 
   // Every read comes before the first write, or each target would force a new layout.
-  // Documents are private: only what is being read is sent.
-  const margin = overlay || pressed ? 0 : NEAR_MARGIN;
+  // Documents and mail are private: only what is being read is sent.
+  const margin = overlay || adapter.isMail || pressed ? 0 : NEAR_MARGIN;
   const isNear = ({ kind, container, body }: Target): boolean =>
     wantsKind(kind) &&
     !awaiting.has(container) &&
@@ -417,7 +420,7 @@ function outermost(targets: readonly Target[]): Target[] {
   return distinct.filter(({ body }) => {
     for (let node = body.parentNode; node; node = node.parentNode) {
       const outer = bodies.get(node);
-      if (outer && !outer.without?.includes(body)) return false;
+      if (outer && !outer.without?.has(body)) return false;
     }
     return true;
   });

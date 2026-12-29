@@ -1,5 +1,6 @@
 import { CONTROL, type PlatformAdapter, type Target } from "./platforms/types";
 import { originalText } from "./personal";
+import { NOT_TEXT } from "./safety";
 import { PROFILE_PATH, type Region } from "./screens";
 
 /**
@@ -21,9 +22,8 @@ const NAMED = `a, header, aside, ${byClass([
   "nav", "menu", "header", "sidebar", "side-bar", "side_bar", "toolbar", "btn", "button", "tabs", "tab-", "tab_", "-tab", "_tab",
 ])}`;
 
-/** Holds a page's or a dialog's title as often as a menu. */
-const HEADER = `header, ${byClass(["header"])}`;
-const NOT_HEADER = `a, ${byClass(["nav", "menu", "toolbar", "btn", "button", "tabs", "tab-", "tab_", "-tab", "_tab"])}`;
+/** Where everything is read anyway, a box named after a menu may as well hold a form. */
+const PLAIN = `${CONTROL}, ${BAR}, a, ${byClass(["btn", "button"])}`;
 
 /** Conversations, which sites like to list in a sidebar. */
 const CONVERSATIONS = [
@@ -76,16 +76,20 @@ export function findMenus(
   /** Everything around private text: a label there would take that text along. */
   const guarded = new Set<Node>();
   const seen = new Set<Node>();
+  const far: HTMLElement[] = [];
+  const menuOf = (owner: HTMLElement, region: Region | null) => owner.closest<HTMLElement>(region === "text" ? PLAIN : selector);
   for (const root of roots) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const owner = node.parentElement;
       if (!owner || seen.has(owner) || !/\p{L}/u.test(node.nodeValue ?? "")) continue;
       seen.add(owner);
-      if (!isNear(owner)) continue;
+      if (!isNear(owner)) {
+        far.push(owner);
+        continue;
+      }
       const region = regionOf(owner);
-      const around = owner.closest<HTMLElement>(selector);
-      const menu = region === "text" && around && isTitle(around) ? null : around;
+      const menu = menuOf(owner, region);
       if ((!menu && region !== "text") || owner.closest(NOT_TEXT)) continue;
       if (isPrivate(owner, region)) hold(owner, guarded);
       else owners.push([owner, menu, region]);
@@ -96,19 +100,23 @@ export function findMenus(
   const add = (body: HTMLElement, kind: "menu" | "post", region: Region | null, label = false): void => {
     if (!found.has(body)) found.set(body, { kind, container: body, body, toggleable: false, ...(label ? { label } : {}), ...(region ? { region } : {}) });
   };
+  /** The label a text is in, if it is one. */
+  const labelAround = (owner: HTMLElement, menu: HTMLElement | null): HTMLElement | null => {
+    const isControl = menu?.matches(CONTROL) === true;
+    if (!menu || !(isControl ? !holding.has(menu) && isLabel(menu) : menu.matches(BAR) || !isContent(owner, menu, holding))) return null;
+    // Text on both sides of a badge is one label, as is a word beside its icon.
+    let body = owner;
+    for (let up = owner.parentElement; up && menu.contains(up); up = up.parentElement) {
+      if (ownsText(up) && isLabel(up) && !guarded.has(up) && !holding.has(up)) body = up;
+    }
+    return isLabel(body) ? body : null;
+  };
   for (const [owner, menu, region] of owners) {
     if (isClaimed(owner, claimed) || guarded.has(owner) || holding.has(owner)) continue;
-    const isControl = menu?.matches(CONTROL) === true;
-    if (menu && (isControl ? !holding.has(menu) && isLabel(menu) : menu.matches(BAR) || !isContent(owner, menu, holding))) {
-      // Text on both sides of a badge is one label, as is a word beside its icon.
-      let body = owner;
-      for (let up = owner.parentElement; up && menu.contains(up); up = up.parentElement) {
-        if (ownsText(up) && isLabel(up) && !guarded.has(up) && !holding.has(up)) body = up;
-      }
-      if (isLabel(body)) {
-        add(body, "menu", region);
-        continue;
-      }
+    const body = labelAround(owner, menu);
+    if (body) {
+      add(body, "menu", region);
+      continue;
     }
     if (region !== "text") continue;
     // The block around it, unless that holds more than one text should, or has no height around a floating link.
@@ -120,17 +128,31 @@ export function findMenus(
     if (block !== document.body) add(block, "post", region, label);
   }
   // The setting for menus decides about a control, also about one inside such a text.
-  const controls = [...found.values()].filter(({ kind }) => kind === "menu").map(({ body }) => body);
+  const parts = new Map<Node, Set<Node>>();
+  for (const { kind, body } of found.values()) if (kind === "post" && body.childElementCount > 0) parts.set(body, new Set());
+  const keepApart = (part: HTMLElement): void => {
+    for (let at = part.parentNode; at; at = at.parentNode) parts.get(at)?.add(part);
+  };
+  if (parts.size > 0) {
+    for (const { kind, body } of found.values()) if (kind === "menu") keepApart(body);
+    // One that is hidden or far away is no target yet, but the text around it can be.
+    for (const owner of far) {
+      let block: Node | null = owner.parentNode;
+      while (block && !parts.has(block)) block = block.parentNode;
+      if (!block) continue;
+      const region = regionOf(owner);
+      const part = isPrivate(owner, region) ? owner : labelAround(owner, menuOf(owner, region));
+      if (part) keepApart(part);
+    }
+  }
   return [...found.values()].map((target) => {
-    const without = target.kind === "post" && target.body.childElementCount > 0 ? controls.filter((control) => target.body.contains(control)) : [];
-    return without.length > 0 ? { ...target, without } : target;
+    const without = parts.get(target.body);
+    return without && without.size > 0 ? { ...target, without } : target;
   });
 }
 
-const isTitle = (around: HTMLElement): boolean => around.matches(HEADER) && !around.matches(NOT_HEADER) && !around.closest(`${PRESSABLE}, ${BAR}`);
-
-const NOT_TEXT = "script, style, noscript, template, svg, textarea, select, title";
-const INLINE = "a, b, em, font, i, label, s, small, span, strong, sub, sup, u";
+/** Not `label`: it names one field, not the form around it. */
+const INLINE = "a, b, em, font, i, s, small, span, strong, sub, sup, u";
 /** A box with more text than this is part of the page's frame. */
 const MAX_BLOCK = 300;
 

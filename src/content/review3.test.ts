@@ -85,10 +85,11 @@ describe("labels that describe the user are not sent", () => {
     expect(await text("#doc")).toBe("文档里的标签");
     page.close();
     page = await openPage("https://e.mail.ru/inbox/0:1/", `<div id="letter" class="letter-body"><button>Кнопка в письме</button></div><button id="own">Ответить всем</button>`);
-    await page.run(`(async () => { const frame = document.createElement("iframe"); frame.srcdoc = "<button>Кнопка в рамке</button>"; frame.style.height = "80px"; document.body.append(frame); await new Promise((done) => (frame.onload = done)); ${SETTLE} })()`);
+    await page.run(`(async () => { const frame = document.createElement("iframe"); frame.srcdoc = "<button>Кнопка в рамке</button><button>Адрес: г. Москва, ул. Вымышленная, д. 1, кв. 23</button>"; frame.style.height = "80px"; document.body.append(frame); await new Promise((done) => (frame.onload = done)); ${SETTLE} })()`);
     expect(await text("#letter")).toBe("번역:Кнопка в письме");
     expect(await text("#own")).toBe("번역:Ответить всем");
-    expect(await page.run<string>(`document.querySelector("iframe").contentDocument.body.textContent`)).toBe("번역:Кнопка в рамке");
+    expect(await page.run<string>(`document.querySelector("iframe").contentDocument.body.textContent`)).toBe("번역:Кнопка в рамке번역:Адрес: г. Москва, ул. Вымышленная, д. 1, кв. 23");
+    expect((await page.sent()).filter((each) => /Москва|Вымышленная/.test(each))).toEqual([]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { originalOf } from "./inplace";
 import { CONTROL } from "./platforms/types";
-import { isElement } from "./safety";
+import { isElement, NOT_TEXT } from "./safety";
 
 /**
  * What identifies a person on the screens in `screens.ts`: codes and keys, card and account
@@ -280,8 +280,6 @@ function partAround(text: Text, other: Text): Node | null {
 }
 
 export const originalText = (el: Element): string => textsIn(el).map(originalOf).join(" ");
-
-const NOT_TEXT = "script, style, noscript, template, svg, textarea, select, title";
 
 export function textsIn(root: Node): Text[] {
   const texts: Text[] = [];

@@ -223,7 +223,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "bio", selector: '[data-testid="community-description-text"]' },
       { kind: "name", selector: '.PostHeaderTitle__authorName, .reply_author .author, [data-testid="post-header-title"]' },
       // Guess: private messages, which need a login.
-      { kind: "post", selector: ".ConvoMessage__text, .MessageText, .im-mess--text, .im_msg_text, .mi_text", region: "shop" },
+      { kind: "post", selector: ":is(.ConvoMessage__text, .MessageText, .im-mess--text, .im_msg_text, .mi_text):not(.ConvoList *, .im-page--dialogs *)", region: "shop" },
     ],
     // The "show more" control sits inside the post text.
     ignore: '[role="button"]',
@@ -243,6 +243,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
     id: "mailru",
     hosts: ["e.mail.ru"],
+    isMail: true,
     privateSidebar: true,
     privateLists: '[class*="llc" i], [class*="letter-list" i], [class*="dataset" i], [class*="contact" i], [class*="letter-body" i], [class*="letter__body" i]',
     // Guess: webmail needs a login, including whether a letter sits in an iframe.
@@ -267,13 +268,13 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     // editing a message from its data, but build a quote reply from the text on screen,
     // so quoting a translated message quotes the translation. The user chose that.
     rules: [
-      { kind: "post", selector: ".bubble .message, .Message .text-content" },
+      { kind: "post", selector: ".bubble .message, .Message .text-content", region: "shop" },
       // Source: the pinned message, and the preview of the one a message answers. The same preview
       // stands above the box for writing, where it is a message being edited or answered.
-      { kind: "post", selector: ":is(.HeaderPinnedMessage, .HeaderPinnedMessageWrapper) p, .pinned-message-subtitle" },
-      { kind: "post", selector: ":is(.EmbeddedMessage p, .reply-subtitle):not(.Composer *, .ComposerEmbeddedMessage *, .chat-input *)" },
+      { kind: "post", selector: ":is(.HeaderPinnedMessage, .HeaderPinnedMessageWrapper) p, .pinned-message-subtitle", region: "shop" },
+      { kind: "post", selector: ":is(.EmbeddedMessage p, .reply-subtitle):not(.Composer *, .ComposerEmbeddedMessage *, .chat-input *)", region: "shop" },
       // Source: a bot's buttons. /a hashes the class around them, so its test id is matched as well.
-      { kind: "menu", selector: '.InlineButtons button, [data-testid^="inline-button-"], .reply-markup-button' },
+      { kind: "menu", selector: '.InlineButtons button, [data-testid^="inline-button-"], .reply-markup-button', region: "shop" },
     ],
     ignore: ".time, .reactions, .MessageMeta, .Reactions",
   }),

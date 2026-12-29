@@ -1,3 +1,4 @@
+import { NOT_TEXT } from "../safety";
 import type { Region } from "../screens";
 import type { PlatformAdapter, Target, TargetKind } from "./types";
 
@@ -28,9 +29,12 @@ export interface SiteSpec {
   display?: PlatformAdapter["display"];
   readEditable?: boolean;
   isChat?: boolean;
+  isMail?: boolean;
   privateSidebar?: boolean;
   /** Lists of people, conversations or files, whose rows look like buttons, and documents themselves. */
   privateLists?: string;
+  /** The same, only on pages whose host and path match. */
+  privateListsOn?: readonly (readonly [pages: RegExp, lists: string])[];
   /** The site's own one-word paths. Any other one is somebody's page. */
   sections?: readonly string[];
   /** Hosts of the same service for logging in and the account. In the manifest under the same site. */
@@ -49,6 +53,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     id: spec.id,
     ...(spec.display ? { display: spec.display } : {}),
     ...(spec.isChat ? { isChat: true } : {}),
+    ...(spec.isMail ? { isMail: true } : {}),
     ...(spec.privateSidebar ? { privateSidebar: true } : {}),
     ...(spec.isProfileLink ? { isProfileLink: spec.isProfileLink } : {}),
     ...(spec.verbatim ? { verbatim: spec.verbatim } : {}),
@@ -57,8 +62,11 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     ...(spec.accountBoxes ? { accountBoxes: spec.accountBoxes } : {}),
     ...(spec.watchesValues ? { watchesValues: true } : {}),
     ...(spec.quoteControls ? { quoteControls: spec.quoteControls } : {}),
-    isPrivate: (el) =>
-      (!!spec.privateLists && el.closest(spec.privateLists) !== null) || (spec.readEditable === true && isDocumentName(el)),
+    isPrivate: (el) => {
+      const { hostname, pathname } = new URL(location.href);
+      const lists = [spec.privateLists, ...(spec.privateListsOn ?? []).map(([pages, on]) => (pages.test(hostname + pathname) ? on : undefined))];
+      return lists.some((list) => list && el.closest(list)) || (spec.readEditable === true && isDocumentName(el));
+    },
     ...(spec.sections ? { isProfileLink: (_link, path) => isHandle(path, spec.sections!), hasProfileAt: (path: string) => isHandle(path, spec.sections!) } : {}),
 
     matches: ({ hostname }) =>
@@ -75,7 +83,11 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
       for (const { kind, selector, paragraphs, region } of spec.rules) {
         for (const scope of scopes) {
           const matches = [...scope.querySelectorAll<HTMLElement>(selector)];
-          for (const el of paragraphs ? matches.flatMap(paragraphsIn) : matches) {
+          const bodies = paragraphs ? matches.flatMap(paragraphsIn) : matches;
+          // Loose text around the paragraphs of a letter does not take the whole letter along.
+          const inside = paragraphs && spec.isMail ? partsOf(bodies) : undefined;
+          for (const el of bodies) {
+            const without = inside?.get(el);
             if (spec.ignore && el.closest(spec.ignore)) continue;
             const post = spec.post ? el.closest<HTMLElement>(spec.post) : null;
             targets.push({
@@ -85,6 +97,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
               // No button inside these pages: the layer's own switches the whole page.
               toggleable: false,
               ...(region ? { region } : {}),
+              ...(without ? { without } : {}),
               ...(spec.ignore ? { ignore: spec.ignore } : {}),
               ...(spec.readEditable ? { readEditable: true } : {}),
               ...(post ? { post } : {}),
@@ -118,11 +131,18 @@ function paragraphsIn(article: HTMLElement): HTMLElement[] {
   const found = new Set<HTMLElement>();
   const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.nodeValue?.trim()) continue;
+    if (!node.nodeValue?.trim() || node.parentElement?.closest(NOT_TEXT)) continue;
     const block = node.parentElement?.closest<HTMLElement>(`:not(${INLINE})`);
     if (block && article.contains(block)) found.add(block);
   }
   return [...found];
+}
+
+/** For each of these blocks, the others that are in it. */
+function partsOf(blocks: readonly HTMLElement[]): Map<Node, Set<Node>> {
+  const parts = new Map<Node, Set<Node>>(blocks.map((block) => [block, new Set()]));
+  for (const block of blocks) for (let at = block.parentNode; at; at = at.parentNode) parts.get(at)?.add(block);
+  return parts;
 }
 
 /** Open shadow roots of the named hosts, and documents of same-origin frames, at any depth. */

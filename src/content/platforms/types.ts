@@ -40,8 +40,8 @@ export interface Target {
   readonly ignore?: string;
   /** A label or short text that is read and marked like a menu's, whatever its kind. */
   readonly label?: boolean;
-  /** Controls inside `body` that are targets of their own. */
-  readonly without?: readonly HTMLElement[];
+  /** Parts of `body` that are left to targets of their own. */
+  readonly without?: ReadonlySet<Node>;
   /** Where personal values may stand in it, see `screens.ts`. */
   readonly region?: Region;
   /** The body is an editable document. Honoured by the overlay only. */
@@ -59,6 +59,8 @@ export interface PlatformAdapter {
   readonly display?: "overlay";
   /** The newest text is at the bottom, and has to stay in sight when text above it grows. */
   readonly isChat?: boolean;
+  /** Letters are private: only what is on screen is sent, and a frame is taken to hold one. */
+  readonly isMail?: boolean;
   matches(url: URL): boolean;
   /**
    * The element to observe for new content. Narrower than document.body when
