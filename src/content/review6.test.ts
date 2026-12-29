@@ -81,6 +81,41 @@ describe("Telegraph is translated in the article itself", () => {
     expect(await text("#one")).toBe("The first part of a made-up text");
   });
 
+  /** Undoes in the way of `undo`, with the text in a new node as Quill puts it in where nothing of the old one was left. */
+  const undone = async (undo: string, put = `strong.replaceChildren(translated)`) => {
+    page = await openPage(URL_, article());
+    await page.run(`(async () => { const strong = one.querySelector("strong"); const translated = strong.firstChild.data; doc.contentEditable = "true"; await null;
+      const bring = () => { ${put}; };
+      ${undo} })()`);
+    await wait(50);
+  };
+  const onKey = (init: string) => `doc.addEventListener("keydown", bring); doc.dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, bubbles: true, ${init} }));`;
+  const onInput = (type: string) => `doc.dispatchEvent(new InputEvent("beforeinput", { inputType: "${type}", bubbles: true })); bring();`;
+
+  for (const [name, undo] of [
+    ["the key", onKey(`key: "z", code: "KeyZ"`)],
+    ["the key on another keyboard", onKey(`key: "z", code: "KeyW"`)],
+    ["the browser's menu", onInput("historyUndo")],
+  ] as const) {
+    test(`nor when it comes back in a new text node, undone with ${name}`, async () => {
+      await undone(undo);
+      expect(await page.run<string>("one.outerHTML")).toBe(`<p id="one">The <strong>first part</strong> of a made-up text</p>`);
+    });
+  }
+
+  test("nor in a paragraph that is new as a whole", async () => {
+    await undone(onInput("historyUndo"), `const p = document.createElement("p"); p.id = "one"; p.append(translated); one.replaceWith(p)`);
+    expect(await text("#one")).toBe("first part");
+  });
+
+  test("the very same words are left alone when the author types them, also when something else is undone", async () => {
+    await undone(onInput("insertText"));
+    expect(await text("#one strong")).toBe("번역:first part");
+    await page.run(`(() => { ${onInput("historyUndo").replace("bring()", `one.lastChild.data = " of a text"`)} })()`);
+    await wait(50);
+    expect(await text("#one")).toBe("The 번역:first part of a text");
+  });
+
   for (const [name, url, html] of [
     // Its editor is off while it loads a kept draft, and while the finished article is sent.
     ["a new article whose editor is off for a moment", "https://telegra.ph/", article()],
@@ -147,13 +182,19 @@ describe("public Notion pages are translated in place", () => {
     expect(await text("#card")).toBe("번역:Plan the made-up launch");
   });
 
-  /** As its script does: everything in the root is put back, except in a void, and a change around the caret is saved as typing. */
-  const GUARD = `window.typed = []; { const root = document.querySelector("[data-content-editable-root]"); const watch = () => guard.observe(root, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributes: true, attributeOldValue: true });
-    const guard = new MutationObserver((records) => { for (const { type, target, attributeName, oldValue } of records.reverse()) { const el = target.nodeType === 3 ? target.parentElement : target;
-      if (el.closest("[data-content-editable-root], [data-content-editable-void]") !== root) continue;
+  /**
+   * As its script does ("DOMLock", read in December 2026): everything in the root is put back, latest first, except in a void or
+   * around an error, and a change around the caret is saved as typing. Attributes of the root itself, `style` and `dir` are let be.
+   */
+  const GUARD = `window.typed = []; window.voids = 0; { const root = document.querySelector("[data-content-editable-root]"); const watch = () => guard.observe(root, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributes: true, attributeOldValue: true });
+    const guard = new MutationObserver((records) => { for (const { type, target, attributeName, oldValue, addedNodes, removedNodes, nextSibling } of records.reverse()) { const el = target.nodeType === 3 ? target.parentElement : target;
+      if (type === "attributes" && (target === root || attributeName === "style" || attributeName === "dir")) continue;
+      if (el.closest("[data-content-editable-root], [data-content-editable-void]") !== root || el.closest("[data-content-editable-error]")) continue;
       if (type === "characterData" && el.contains(getSelection().anchorNode)) typed.push(target.data);
-      if (type === "characterData") target.data = oldValue; else if (type === "attributes") oldValue === null ? target.removeAttribute(attributeName) : target.setAttribute(attributeName, oldValue); }
-      guard.disconnect(); watch(); }); watch(); }`;
+      if (type === "characterData") target.data = oldValue; else if (type === "attributes") oldValue === null ? target.removeAttribute(attributeName) : target.setAttribute(attributeName, oldValue);
+      else { for (const node of removedNodes) target.insertBefore(node, nextSibling); for (const node of addedNodes) node.remove(); } }
+      guard.disconnect(); watch(); }); watch();
+    new MutationObserver((records) => (voids += records.filter(({ target, attributeName }) => target.hasAttribute(attributeName)).length)).observe(document.body, { subtree: true, attributeFilter: ["data-content-editable-void"] }); }`;
   const guarded = (html: string) => page.run(`(async () => { document.body.innerHTML = ${JSON.stringify(html)}; ${GUARD} ${SETTLE}${SETTLE} })()`);
 
   test("although the page puts back every text it did not change itself", async () => {
@@ -171,6 +212,91 @@ describe("public Notion pages are translated in place", () => {
     expect(await page.run<number>(`document.querySelectorAll("[data-social-translator], [data-social-translator-replaced]").length`)).toBe(0);
   });
 
+  const LEFT = `document.querySelectorAll("[data-content-editable-void], [data-content-editable-error], [data-social-translator], [data-social-translator-replaced], [data-social-translator-pending]").length`;
+
+  for (const [name, leave] of [
+    ["the original is asked for", () => page.press("원문 보기")],
+    ["the extension is turned off", () => change({ enabled: false })],
+    ["the document becomes an editor", () => page.run(`(async () => { document.querySelector("[data-content-editable-root]").contentEditable = "true"; ${SETTLE} })()`)],
+  ] as const) {
+    test(`and nothing at all is left in it when ${name}`, async () => {
+      page = await openPage("https://example.notion.site/Page-1", "");
+      await guarded(PUBLIC);
+      expect(await text("#body")).toBe("번역:A paragraph with 번역:a link inside");
+      expect(await page.run<number>(LEFT)).toBeGreaterThan(0);
+      await leave();
+      expect(await page.run<number>(LEFT)).toBe(0);
+      expect(await page.run<string>("body.outerHTML")).toBe(`<div id="body" class="content-editable-leaf-rtl" contenteditable="false">A paragraph with <a class="notion-link-token" href="/x"><span>a link inside</span></a></div>`);
+      // What the page guards, it still does.
+      expect(await page.run<string>(`(async () => { document.querySelector("#title span").firstChild.data = "Something else"; await null; await null; return title.textContent; })()`)).toBe("Made-up handbook title");
+    });
+  }
+
+  test("a mark of the page's own around an error stays", async () => {
+    page = await openPage("https://example.notion.site/Page-1", "");
+    await guarded(PUBLIC);
+    await page.run(`document.querySelector("[data-content-editable-root]").setAttribute("data-content-editable-error", "true")`);
+    await page.press("원문 보기");
+    expect(await page.run<string | null>(`document.querySelector("[data-content-editable-root]").getAttribute("data-content-editable-error")`)).toBe("true");
+    expect(await page.run<number>(`document.querySelectorAll("[data-content-editable-void]").length`)).toBe(0);
+  });
+
+  const SIDEBAR = `<div class="notion-sidebar-container"></div>`;
+
+  test("a public page is one also with a sidebar", async () => {
+    page = await openPage("https://example.notion.site/Page-1", "");
+    await guarded(SIDEBAR + PUBLIC);
+    await wait(900);
+    expect(await text("#title")).toBe("번역:Made-up handbook title");
+    expect(await text("#body")).toBe("번역:A paragraph with 번역:a link inside");
+  });
+
+  for (const [name, url, html] of [
+    ["a workspace whose sidebar is not there", "https://www.notion.so/Page-1", PUBLIC],
+    ["the app whose sidebar is not there", "https://app.notion.com/p/1", PUBLIC],
+    ["a page of a site that can be edited", "https://example.notion.site/Page-1", `${PUBLIC}<div contenteditable="true">A comment of mine</div>`],
+  ] as const) {
+    test(`${name} never gets a void, where typing would be lost`, async () => {
+      page = await openPage(url, "");
+      await guarded(html);
+      await wait(700);
+      expect(await page.run<number>("voids")).toBe(0);
+    });
+  }
+
+  test("a text the page puts back is not translated again and again", async () => {
+    page = await openPage("https://www.notion.so/Page-1", "");
+    await guarded(SIDEBAR + PUBLIC);
+    await page.run(`(() => { window.writes = 0; new MutationObserver((records) => (writes += records.length)).observe(document.querySelector("main"), { subtree: true, characterData: true, attributes: true }); })()`);
+    // Several sweeps.
+    await wait(1500);
+    expect(await page.run<number>("writes")).toBe(0);
+    expect(await text("#body")).toBe("A paragraph with a link inside");
+    expect(await page.buttons()).toEqual([]);
+  });
+
+  /** Does something right after a translation is written, when the page has just put the original back. */
+  const meanwhile = (action: string, on = "body") => page.run(`(async () => { document.body.innerHTML = ${JSON.stringify(PUBLIC)}; ${GUARD}
+    let once = false; new MutationObserver(() => { if (once) return; once = true; ${action} }).observe(${on}, { subtree: true, characterData: true }); ${SETTLE} })()`);
+
+  for (const [name, edit] of [["the document", `document.querySelector("[data-content-editable-root]").contentEditable = "true"`], ["the whole page", `document.designMode = "on"`]] as const) {
+    test(`nor is it written again where ${name} was made an editor in between`, async () => {
+      page = await openPage("https://example.notion.site/Page-1", "");
+      await meanwhile(`${edit}; queueMicrotask(() => queueMicrotask(() => (window.seen = body.outerHTML)))`);
+      expect(await page.run<string>("seen")).not.toMatch(/번역|social-translator|void/);
+      expect(await page.run<string>("body.outerHTML")).not.toMatch(/번역|social-translator|void/);
+    });
+  }
+
+  test("or where the original is lent to a click", async () => {
+    page = await openPage("https://example.notion.site/Page-1", "");
+    // Two microtasks later whatever was still to be written has been, and the next frame is not there yet.
+    await meanwhile(`link.addEventListener("click", (event) => event.preventDefault()); link.click(); queueMicrotask(() => queueMicrotask(() => (window.lent = link.textContent)))`, "link");
+    expect(await page.run<string>("lent")).toBe("The next page here");
+    await wait(900);
+    expect(await text("#link")).toBe("번역:The next page here");
+  });
+
   test("in a workspace nothing is written where the caret is, which would be saved", async () => {
     page = await openPage("https://www.notion.so/Page-1", "");
     await guarded(`<div class="notion-sidebar-container"></div>${PUBLIC}`);
@@ -178,6 +304,30 @@ describe("public Notion pages are translated in place", () => {
     expect(await page.run<string[]>("typed")).toEqual([]);
     expect(await text("#body")).toBe("A paragraph with a link inside");
     expect(await page.run<number>(`document.querySelectorAll("[data-content-editable-void]").length`)).toBe(0);
+  });
+
+  test("nor where a selection ends", async () => {
+    page = await openPage("https://www.notion.so/Page-1", "");
+    await page.run(`(async () => { document.body.innerHTML = ${JSON.stringify(`<p id="outside">2026</p>${PUBLIC}`)}; getSelection().setBaseAndExtent(outside.firstChild, 0, body.firstChild, 3); ${SETTLE}${SETTLE} })()`);
+    expect(await text("#title")).toBe("번역:Made-up handbook title");
+    expect(await text("#body")).toBe("A paragraph with a link inside");
+  });
+
+  test("links to further pages keep their names where only the title can be edited", async () => {
+    const title = `<h1 id="title" class="content-editable-leaf-rtl" contenteditable="false">`;
+    expect(PUBLIC).toContain(title);
+    page = await openPage("https://www.notion.so/Page-1", PUBLIC.replace(title, title.replace("false", "true")));
+    expect(await page.sent()).not.toContain("The next page here");
+    expect(await text("#link")).toBe("The next page here");
+    page.close();
+    // Its title can also turn into an editor later, or come later.
+    for (const edit of [`title.contentEditable = "true"`, `title.outerHTML = '<h1 id="title" contenteditable="true">A title of my own</h1>'`]) {
+      page = await openPage("https://www.notion.so/Page-1", PUBLIC);
+      expect(await text("#link")).toBe("번역:The next page here");
+      await page.run(`(async () => { ${edit}; ${SETTLE} })()`);
+      expect(await text("#link")).toBe("The next page here");
+      page.close();
+    }
   });
 
   test("the sidebar and the way to a page keep their names", async () => {
@@ -240,6 +390,17 @@ describe("goods on Taobao", () => {
     for (const [line, value] of [["建设银行*1234", "1234"], ["6222*1234", "1234"], ["尾号 1234", "1234"], ["联系方式：wx某某", "wx某某"], ["方式：wx某某", "wx某某"], ["手机：某某1234", "某某1234"], ["支付方式：某某银行", "某某银行"], ["订单号：9876543210123", "9876543210123"], ["您的验证码 884213", "884213"], ["密钥：abc123def", "abc123def"]] as const) expect([line, cut(line)]).toEqual([line, value]);
   });
 
+  test("whoever is behind a label without a colon is kept back", async () => {
+    page = await openPage(
+      "https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm",
+      `<table><tr><th>联系方式</th><td>示例用户甲</td></tr></table><table><tr><th>联系方式</th><th>商品</th></tr><tr><td>示例用户乙</td><td>示例保温杯</td></tr></table>
+        <div><span>联系方式</span><span>示例用户丙</span></div><div><span>联系方式：</span><span>示例用户丁</span></div><div><span>充电方式</span><span>磁吸底座快充</span></div>`,
+    );
+    const sent = await page.sent();
+    expect(sent.filter((each) => each.includes("示例用户"))).toEqual([]);
+    for (const each of ["联系方式", "示例保温杯", "充电方式", "磁吸底座快充"]) expect(sent).toContain(each);
+  });
+
   test("in every card of the front page, also in a grid named so", async () => {
     page = await openPage("https://www.taobao.com/", `<div class="gridCard--a1b2">${card(GOODS[0]!)}</div>${GOODS.slice(1).map(card).join("")}`);
     expect(all(await page.sent())).toEqual(all(GOODS));
@@ -282,6 +443,20 @@ describe("the name on top of a VK profile", () => {
   const PROFILE = `<div data-testid="profile-info"><span id="owner_page_name" data-testid="profile-owner-name">Alice<div><div>Sample</div></div></span></div><div data-testid="profile-full-info"><span id="info">Вымышленное описание</span></div>
     <div class="copy_post_header"><h6 class="CopyPost__author"><a class="CopyPost__authorLink" href="/made_up_club">Вымышленное сообщество</a></h6></div><div data-testid="showmoretext-in"><div>Это вымышленная запись для проверки</div></div>`;
   const NAMES = ["Alice", "Sample", "Вымышленное сообщество"];
+
+  test("a language model gets it apart from the labels, and its answer is not kept for the whole site", async () => {
+    page = await openPage("https://vk.com/id1000001", `<nav><a href="/feed">Новости дня</a><a href="/video">Все видео</a></nav>${PROFILE}`, { settings: { preferredProvider: "openai-compatible", kinds: { names: true, menus: true } } });
+    expect(await text("#owner_page_name")).toBe("번역:Alice번역:Sample");
+    const requests = await page.run<string[][]>("requests.map(({ texts }) => texts)");
+    const withName = requests.filter((texts) => texts.includes("Alice"));
+    expect(withName.length).toBe(1);
+    expect(withName.flat()).not.toContain("Новости дня");
+    // Until the answers are stored.
+    await wait(1800);
+    const siteWide = (await page.run<string[]>("Object.keys(localStore.translations)")).filter((key) => key.includes("\u0003"));
+    expect(siteWide.join()).toContain("Новости дня");
+    expect(siteWide.join()).not.toMatch(/Alice|Sample/);
+  });
 
   for (const url of ["https://vk.ru/made_up_person", "https://vk.com/id1000001", "https://vk.com/feed"]) {
     test(`${url}: hangs on the setting for names`, async () => {

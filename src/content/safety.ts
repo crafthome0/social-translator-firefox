@@ -84,6 +84,12 @@ export function isInNestedEditor(node: Node, body: HTMLElement): boolean {
   return !!editor && editor !== body && body.contains(editor);
 }
 
+/** Whether the caret, or either end of what is selected, is in it. */
+export function holdsSelection(body: HTMLElement): boolean {
+  const selection = body.ownerDocument.getSelection();
+  return [selection?.anchorNode, selection?.focusNode].some((end) => !!end && body.contains(end));
+}
+
 /** Whether the caret is in this editable block, i.e. its text is still being typed. */
 export function isBeingEdited(body: HTMLElement): boolean {
   const caret = body.ownerDocument.getSelection()?.anchorNode;

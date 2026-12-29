@@ -51,6 +51,7 @@ export interface SiteSpec {
   verbatim?: PlatformAdapter["verbatim"];
   quoteControls?: string;
   exemption?: PlatformAdapter["exemption"];
+  guardPause?: PlatformAdapter["guardPause"];
 }
 
 export function defineSite(spec: SiteSpec): PlatformAdapter {
@@ -68,6 +69,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     ...(spec.accountBoxes ? { accountBoxes: spec.accountBoxes } : {}),
     ...(spec.watchesValues ? { watchesValues: true } : {}),
     ...(spec.exemption ? { exemption: spec.exemption } : {}),
+    ...(spec.guardPause ? { guardPause: spec.guardPause } : {}),
     ...(spec.quoteControls ? { quoteControls: spec.quoteControls } : {}),
     isPrivate: (el) => {
       const { hostname, pathname } = new URL(location.href);

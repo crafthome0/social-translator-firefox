@@ -96,6 +96,8 @@ export interface PlatformAdapter {
    * or `false` while a change would be taken for the user's own.
    */
   exemption?(body: HTMLElement): string | false | undefined;
+  /** What such a page has on its root while it undoes nothing, which is how an exemption is taken off again. */
+  readonly guardPause?: { readonly root: string; readonly attribute: string };
   /** Shadow roots and frames holding content, which the page's own observers do not cover. */
   innerRoots?(): (ShadowRoot | Document)[];
 }

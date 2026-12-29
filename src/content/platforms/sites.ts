@@ -1,3 +1,4 @@
+import { holdsSelection } from "../safety";
 import { GITHUB } from "./github";
 import { SHOP } from "./shops";
 import { defineSite } from "./site";
@@ -357,7 +358,11 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       { kind: "post", selector: '[data-content-editable-leaf="true"], .content-editable-leaf-rtl[contenteditable="false"]' },
       { kind: "post", selector: '.notion-page-block h1, h1[contenteditable="false"]' },
       // Seen: links to further pages, in a document that is not being edited.
-      { kind: "post", selector: '.notion-page-content:not(:has([contenteditable="true"])) a[href] .notranslate:not(.notion-record-icon)' },
+      // Its title stands outside the content, and may be all of it that can be edited.
+      {
+        kind: "post",
+        selector: '.notion-page-content a[href] .notranslate:not(.notion-record-icon, :is(.notion-frame, [data-content-editable-root], .notion-page-content):has([contenteditable="true"]) *)',
+      },
       // Guess: cards on a board, in a gallery or in a list.
       { kind: "post", selector: '.notion-collection-item :is([contenteditable="false"]:not(:has(a)), .notranslate:not(.notion-record-icon))' },
     ],
@@ -368,9 +373,11 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     exemption: (body) => {
       if (!body.closest("[data-content-editable-root], [data-content-editable-void]")?.hasAttribute("data-content-editable-root")) return undefined;
       // A public page is never edited. In a workspace a locked one can be unlocked, and what is typed into a void is lost.
-      if (!document.querySelector('[class*="notion-sidebar"]')) return "data-content-editable-void";
-      return body.contains(getSelection()?.anchorNode ?? null) ? false : undefined;
+      if (new URL(location.href).hostname.endsWith(".notion.site") && !document.querySelector('[contenteditable="true"]')) return "data-content-editable-void";
+      return holdsSelection(body) ? false : undefined;
     },
+    // Source: nor does it put anything back around an error, and attributes of the root itself it does not watch.
+    guardPause: { root: "[data-content-editable-root]", attribute: "data-content-editable-error" },
   }),
   defineSite({
     id: "dzen",

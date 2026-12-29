@@ -106,8 +106,11 @@ async function main(): Promise<void> {
   watchPresses(window);
   if (adapter.isDocument) {
     window.addEventListener("keydown", (event) => {
-      // After the page has handled it.
-      if ((event.ctrlKey || event.metaKey) && event.code === "KeyZ") setTimeout(takeBackUndone);
+      // Where the letter is depends on the keyboard, and one for another script has none.
+      if ((event.ctrlKey || event.metaKey) && (event.code === "KeyZ" || event.key?.toLowerCase() === "z")) takeBackUndone();
+    }, { capture: true, passive: true });
+    window.addEventListener("beforeinput", (event) => {
+      if (event.inputType === "historyUndo") takeBackUndone();
     }, { capture: true, passive: true });
   }
   // Turbo keeps a copy of the page for the back button, and puts a new body in for the next one.
@@ -250,7 +253,7 @@ const editingObserver = new MutationObserver((records) => {
   // Of a document, also what the site's rules no longer cover goes, such as the title of an
   // article its author has begun to edit. The overlay has nothing else to take out of the page.
   const overlay = adapter.display === "overlay";
-  const covered = adapter.isDocument && attributes.length > 0 ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
+  const covered = adapter.isDocument && (attributes.length > 0 || !overlay) ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
   for (const [ref, target] of live) {
     const replacement = ref.deref();
     if (!replacement) continue;
@@ -452,6 +455,7 @@ function replace(target: Target, insist: boolean): Replacement | null {
         menu: isLabel(target),
         ...valueOptions(target),
         ...(adapter.exemption ? { exemption: adapter.exemption } : {}),
+        ...(adapter.guardPause ? { guardPause: adapter.guardPause } : {}),
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
         ...(target.ignore ? { ignore: target.ignore } : {}),
@@ -538,7 +542,8 @@ async function retranslate(entries: readonly Entry[]): Promise<void> {
   // Reverted or rebuilt since, by a setting, an edit or the site itself.
   const isCurrent = ({ target, replacement }: Entry): boolean =>
     replacements.get(target.container) === replacement && !replacement.isStale();
-  const isMenu = entries.every(({ target }) => isLabel(target));
+  // A name can look like a label, but a person chose it: it must not reach the site's own ones through a shared request.
+  const isMenu = entries.every(({ target }) => isLabel(target) && target.kind !== "name");
   const job: Job = {
     texts: entries.flatMap(({ replacement }) => replacement.segments),
     // X annotates post bodies with `lang`, so the source language is known without
@@ -593,6 +598,8 @@ function show(current: readonly Entry[], entries: readonly Entry[], outputs: rea
     else apply();
   }
   syncControls();
+  // The page may undo it all.
+  if (adapter.exemption) queueMicrotask(syncControls);
 }
 
 function recordFailure(container: HTMLElement, text: string, error: unknown): void {

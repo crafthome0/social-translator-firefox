@@ -1,5 +1,5 @@
-import { PROCESSED_ATTR } from "./platforms/types";
-import { isEditable, isFormField, isInNestedEditor, isShadowRoot, isText, NOT_TEXT } from "./safety";
+import { PROCESSED_ATTR, type PlatformAdapter } from "./platforms/types";
+import { holdsSelection, isEditable, isFormField, isInNestedEditor, isShadowRoot, isText, NOT_TEXT } from "./safety";
 import { splitSecrets, type Piece } from "./secrets";
 
 /**
@@ -120,26 +120,69 @@ const STYLES = `
 /** What our translations stand for, so a label is still known by the site's own word. */
 const written = new WeakMap<Text, { original: string; shown: string }>();
 
+/** The same by the elements around a text, up to its editor, which may put it into a new node when it undoes. */
+const writtenIn = new WeakMap<Element, Map<string, string>>();
+
 /** Elements we have exempted from the page's own guard, see `PlatformAdapter.exemption`. */
 const exempted = new WeakMap<HTMLElement, string>();
+
+/** Roots whose guard we pause, with the latest reason to. */
+const paused = new WeakMap<Element, object>();
+
+/** Changes something without the page's guard undoing it: that looks once the change is made, and not at the root's own attributes. */
+function pauseGuard({ root: selector, attribute }: NonNullable<PlatformAdapter["guardPause"]>, body: HTMLElement): void {
+  const root = body.closest(selector);
+  // The page's own mark stays.
+  if (!root || (root.hasAttribute(attribute) && !paused.has(root))) return;
+  const reason = {};
+  paused.set(root, reason);
+  root.setAttribute(attribute, "");
+  // Behind the guard, which the change right after this calls first.
+  queueMicrotask(() => {
+    if (paused.get(root) !== reason) return;
+    paused.delete(root);
+    root.removeAttribute(attribute);
+  });
+}
 
 export function originalOf(node: Text): string {
   const text = written.get(node);
   return text?.shown === node.data ? text.original : node.data;
 }
 
+/** The elements around a text, from the nearest to its editor, which may be off. None outside of one. */
+function upToEditor(node: Text): Element[] {
+  const editor = node.parentElement?.closest("[contenteditable]");
+  const path: Element[] = [];
+  for (let el = editor ? node.parentElement : null; el; el = el === editor ? null : el.parentElement) path.push(el);
+  return path;
+}
+
+function textsInEditors(): Text[] {
+  return [...document.querySelectorAll('[contenteditable="true"]')].flatMap((editor) => {
+    const texts: Text[] = [];
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) texts.push(walker.currentNode as Text);
+    return texts;
+  });
+}
+
 /**
  * An editor may have recorded our words while it was off, and undoing brings them back.
- * Only for right after that: typing the very same words is up to the user.
+ * Called right before that. What reads so already was typed by the user, and stays.
  */
 export function takeBackUndone(): void {
-  for (const editor of document.querySelectorAll('[contenteditable="true"]')) {
-    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-      const original = originalOf(node);
+  const before = new Map(textsInEditors().map((node) => [node, node.data]));
+  // After the page has handled it.
+  setTimeout(() => {
+    for (const node of textsInEditors()) {
+      if (before.get(node) === node.data) continue;
+      // The nearest element knows best: two texts can have one translation.
+      const known = written.get(node)?.shown === node.data ? undefined : upToEditor(node).find((el) => writtenIn.get(el)?.has(node.data));
+      const original = known ? writtenIn.get(known)!.get(node.data)! : originalOf(node);
       if (node.data !== original) node.data = original;
     }
-  }
+  });
 }
 
 export interface Replacement {
@@ -289,7 +332,7 @@ interface GroupMember {
 export function createReplacement(
   container: HTMLElement,
   body: HTMLElement,
-  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; without?: ReadonlySet<Node>; menu?: boolean; verbatim?: readonly RegExp[]; isPersonal?: (node: Text) => boolean; exemption?: (body: HTMLElement) => string | false | undefined } = {},
+  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; without?: ReadonlySet<Node>; menu?: boolean; verbatim?: readonly RegExp[]; isPersonal?: (node: Text) => boolean; exemption?: PlatformAdapter["exemption"]; guardPause?: PlatformAdapter["guardPause"] } = {},
 ): Replacement {
   const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
@@ -311,6 +354,7 @@ export function createReplacement(
     if (attribute === undefined) return;
     queueMicrotask(() => {
       if (body.hasAttribute(REPLACED_ATTR)) return;
+      if (options.guardPause) pauseGuard(options.guardPause, body);
       body.removeAttribute(attribute);
       exempted.delete(body);
     });
@@ -320,8 +364,11 @@ export function createReplacement(
     nodes.forEach((node, index) => {
       // Only over the text that was translated, never over what the site wrote since.
       if (isEditable(node) || node.data !== originals[index]) return;
-      node.data = values[index] ?? node.data;
-      written.set(node, { original: originals[index]!, shown: node.data });
+      const original = originals[index]!;
+      const shown = values[index] ?? original;
+      node.data = shown;
+      written.set(node, { original, shown });
+      for (const el of upToEditor(node)) writtenIn.set(el, (writtenIn.get(el) ?? new Map<string, string>()).set(shown, original));
     });
   };
 
@@ -464,17 +511,26 @@ export function createReplacement(
         markReplaced();
         container.setAttribute(PROCESSED_ATTR, "1");
       };
-      const attribute = options.exemption?.(body);
-      if (attribute && body.contains(getSelection()?.anchorNode ?? null)) exempt(attribute);
-      swap();
-      if (attribute) {
-        // By now the page has undone it, if it does so at all.
+      /** Once the page has undone it, if it does so at all. */
+      const insist = (attribute: string | false | undefined): void =>
         queueMicrotask(() => {
-          if (applied !== next || nodes.every((node, index) => node.data === next[index])) return;
-          exempt(attribute);
-          swap();
+          // An editor, a click or the user may have come first.
+          if (reverted || isEditable(body) || isHeld() || showingOriginal || lending || applied !== next) return;
+          if (nodes.every((node, index) => node.data === next[index])) return;
+          if (attribute) {
+            exempt(attribute);
+            swap();
+            insist(undefined);
+            return;
+          }
+          // It would every time. Left as it is until the site writes something else.
+          replacement.revert();
+          reverted = false;
         });
-      }
+      const attribute = options.exemption?.(body);
+      if (attribute && holdsSelection(body)) exempt(attribute);
+      swap();
+      if (options.exemption) insist(attribute);
       if (changed && showToggle && options.toggle !== false) mountToggle();
       const root = body.getRootNode();
       if (isShadowRoot(root)) installShadowStyles(root);
