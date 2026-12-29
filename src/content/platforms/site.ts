@@ -1,3 +1,4 @@
+import type { Region } from "../screens";
 import type { PlatformAdapter, Target, TargetKind } from "./types";
 
 /** One kind of text on a site. */
@@ -6,6 +7,8 @@ export interface SiteRule {
   selector: string;
   /** The match is a whole article of free-form markup: takes each paragraph in it instead. */
   paragraphs?: boolean;
+  /** Private messages, on a page that is not about the user itself. */
+  region?: Region;
 }
 
 /** A site described by data: where it lives, which elements hold prose, how to show it. */
@@ -32,8 +35,6 @@ export interface SiteSpec {
   sections?: readonly string[];
   /** Hosts of the same service for logging in and the account. In the manifest under the same site. */
   accountHosts?: readonly string[];
-  /** Tested on host and path: conversations and the like, where nothing is read at all. */
-  closedPages?: RegExp;
   accountPages?: RegExp;
   accountTitles?: RegExp;
   accountBoxes?: string;
@@ -60,10 +61,9 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
       (!!spec.privateLists && el.closest(spec.privateLists) !== null) || (spec.readEditable === true && isDocumentName(el)),
     ...(spec.sections ? { isProfileLink: (_link, path) => isHandle(path, spec.sections!), hasProfileAt: (path: string) => isHandle(path, spec.sections!) } : {}),
 
-    matches: ({ hostname, pathname }) =>
-      !spec.closedPages?.test(hostname + pathname) &&
-      ([...spec.hosts, ...(spec.accountHosts ?? [])].some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)) ||
-        spec.numberedHosts?.test(hostname) === true),
+    matches: ({ hostname }) =>
+      [...spec.hosts, ...(spec.accountHosts ?? [])].some((host) => (host.startsWith(".") ? hostname.endsWith(host) : hostname === host)) ||
+      spec.numberedHosts?.test(hostname) === true,
 
     observeRoot: () => document.body,
 
@@ -72,7 +72,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
     findTargets(root) {
       const targets: Target[] = [];
       const scopes: ParentNode[] = [root, ...innerRoots(document, spec.shadowHosts)];
-      for (const { kind, selector, paragraphs } of spec.rules) {
+      for (const { kind, selector, paragraphs, region } of spec.rules) {
         for (const scope of scopes) {
           const matches = [...scope.querySelectorAll<HTMLElement>(selector)];
           for (const el of paragraphs ? matches.flatMap(paragraphsIn) : matches) {
@@ -84,6 +84,7 @@ export function defineSite(spec: SiteSpec): PlatformAdapter {
               body: el,
               // No button inside these pages: the layer's own switches the whole page.
               toggleable: false,
+              ...(region ? { region } : {}),
               ...(spec.ignore ? { ignore: spec.ignore } : {}),
               ...(spec.readEditable ? { readEditable: true } : {}),
               ...(post ? { post } : {}),

@@ -11,8 +11,7 @@ import type { PlatformAdapter } from "./types";
  * unverified, because the screen needs a login or sat behind a captcha.
  *
  * Text is swapped in place unless the page could feed it back into something the
- * user saves or sends unseen: editable documents, and webmail, whose reply quoting could
- * not be checked. Those use the overlay.
+ * user saves or sends unseen, as an editable document does. Those use the overlay.
  */
 export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
   defineSite({
@@ -218,11 +217,13 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
       ..."wall gifts stories edit settings faq fave bookmarks support help about jobs dev terms privacy join login restore ads calls mail stickers menu discover".split(" "),
     ],
     rules: [
-      // Seen: community walls on desktop and mobile. Private messages are not targeted.
+      // Seen: community walls on desktop and mobile.
       { kind: "post", selector: '[data-testid="showmoretext-in"], [data-testid="showmoretext-in-expanded"]' },
       { kind: "post", selector: ".wall_reply_text" },
       { kind: "bio", selector: '[data-testid="community-description-text"]' },
       { kind: "name", selector: '.PostHeaderTitle__authorName, .reply_author .author, [data-testid="post-header-title"]' },
+      // Guess: private messages, which need a login.
+      { kind: "post", selector: ".ConvoMessage__text, .MessageText, .im-mess--text, .im_msg_text, .mi_text", region: "shop" },
     ],
     // The "show more" control sits inside the post text.
     ignore: '[role="button"]',
@@ -244,23 +245,36 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     hosts: ["e.mail.ru"],
     privateSidebar: true,
     privateLists: '[class*="llc" i], [class*="letter-list" i], [class*="dataset" i], [class*="contact" i], [class*="letter-body" i], [class*="letter__body" i]',
-    display: "overlay",
     // Guess: webmail needs a login, including whether a letter sits in an iframe.
-    rules: [{ kind: "post", selector: ".thread-subject, .letter-body, .letter__body" }],
+    rules: [
+      { kind: "post", selector: ".thread-subject", region: "shop" },
+      { kind: "post", selector: ".letter-body, .letter__body", paragraphs: true, region: "shop" },
+    ],
+    post: ".letter-body, .letter__body",
+    // Guess: whether a reply takes the letter off the page. If so, it finds the letter's own words.
+    quoteControls: 'a, button, [role="button"], [role^="menuitem"], [class*="button" i]',
   }),
   defineSite({
     id: "telegram",
     hosts: ["web.telegram.org"],
     accountBoxes: "#auth-pages, .auth-form, #auth-qr-form, #auth-phone-number-form, .settings-container, #Settings",
     privateSidebar: true,
-    privateLists: ".chatlist, .chat-list, .ListItem, .search-group, .chat-info, .ChatInfo, .profile-content, .Profile, .reply-markup, " +
-      ".pinned-container, .pinned-message, .HeaderPinnedMessage, .HeaderPinnedMessageWrapper, .EmbeddedMessage, .reply, .InlineButtons, " +
+    privateLists: ".chatlist, .chat-list, .ListItem, .search-group, .chat-info, .ChatInfo, .profile-content, .Profile, " +
+      ".pinned-container, .pinned-message, .HeaderPinnedMessage, .HeaderPinnedMessageWrapper, .EmbeddedMessage, .reply, " +
       ".peer-title, .fullName",
     isChat: true,
     // Source: morethanwords/tweb (/k) and Ajaxy/telegram-tt (/a). Both fill the box for
     // editing a message from its data, but build a quote reply from the text on screen,
     // so quoting a translated message quotes the translation. The user chose that.
-    rules: [{ kind: "post", selector: ".bubble .message, .Message .text-content" }],
+    rules: [
+      { kind: "post", selector: ".bubble .message, .Message .text-content" },
+      // Source: the pinned message, and the preview of the one a message answers. The same preview
+      // stands above the box for writing, where it is a message being edited or answered.
+      { kind: "post", selector: ":is(.HeaderPinnedMessage, .HeaderPinnedMessageWrapper) p, .pinned-message-subtitle" },
+      { kind: "post", selector: ":is(.EmbeddedMessage p, .reply-subtitle):not(.Composer *, .ComposerEmbeddedMessage *, .chat-input *)" },
+      // Source: a bot's buttons. /a hashes the class around them, so its test id is matched as well.
+      { kind: "menu", selector: '.InlineButtons button, [data-testid^="inline-button-"], .reply-markup-button' },
+    ],
     ignore: ".time, .reactions, .MessageMeta, .Reactions",
   }),
   defineSite({
@@ -363,7 +377,7 @@ export const SITE_ADAPTERS: readonly PlatformAdapter[] = [
     // Alipay takes the payment for an order. Seen: `cashier` hands it on to a host such as `cashierea179`,
     // another one from one time to the next, while `excashier` keeps it.
     hosts: [".taobao.com", "cashier.alipay.com", "excashier.alipay.com"],
-    numberedHosts: /^cashier[a-z]{2,3}\d{1,4}\.alipay\.com$/,
+    numberedHosts: /^cashier[a-z0-9-]+\.alipay\.com$/,
     rules: [
       // Seen: goods on the front page.
       { kind: "post", selector: ".info-wrapper-title, .business-entry-live-card-inner-title" },

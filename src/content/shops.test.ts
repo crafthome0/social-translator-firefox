@@ -91,9 +91,9 @@ describe("shop screens about the user are translated, except what identifies a p
     for (const host of ["www.alipay.com", "my.alipay.com", "auth.alipay.com", "consumeprod.alipay.com", "cashier.alipay.com.example.com", "cashierea179.alipay.com.example.com", "xcashierea179.alipay.com"]) expect([host, at(host)]).toEqual([host, []]);
   });
 
-  test("a chat with a shop, and a seller's own office, stay closed", () => {
+  test("a chat with a shop, and a seller's own office, belong to it as well", () => {
     for (const url of ["https://chat.jd.com/index.action", "https://market.m.taobao.com/app/im/chat/index.html", "https://myseller.taobao.com/home.htm", "https://qn.taobao.com/"])
-      expect(SITE_ADAPTERS.some((site) => site.matches(new URL(url)))).toBe(false);
+      expect(SITE_ADAPTERS.filter((site) => site.matches(new URL(url)))).toHaveLength(1);
   });
 });
 

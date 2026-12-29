@@ -309,6 +309,13 @@ export const FIXTURES: Fixture[] = [
     sent: ["Это вымышленная запись для проверки", "Вымышленный комментарий", "Вторая его строка", "Показать ещё"],
   },
   {
+    id: "vk",
+    url: "https://vk.com/im?sel=1",
+    evidence: "guess",
+    html: `<div class="ConvoMessage"><div class="ConvoMessage__text">Вымышленное личное сообщение</div></div><div class="im-mess"><div class="im-mess--text">Ответ на него</div></div>`,
+    sent: ["Вымышленное личное сообщение", "Ответ на него"],
+  },
+  {
     id: "mailru",
     url: "https://mail.ru/",
     evidence: "seen",
@@ -330,6 +337,15 @@ export const FIXTURES: Fixture[] = [
     html: `<div class="Message"><div class="content-inner"><div class="text-content clearfix with-meta">Привет, как дела<span class="MessageMeta">изменено 12:30</span></div></div></div>
       <div class="bubble"><div class="bubble-content"><div class="message spoilers-container">До встречи завтра<span class="time">вчера 12:31</span></div></div></div>`,
     sent: ["Привет, как дела", "До встречи завтра"],
+  },
+  {
+    id: "telegram",
+    url: "https://web.telegram.org/a/#2",
+    evidence: "source",
+    html: `<div class="HeaderPinnedMessageWrapper"><div role="button"><p dir="auto">Закреплённая тестовая запись</p></div></div>
+      <div class="Message"><div class="EmbeddedMessage"><div class="message-text"><p class="embedded-text-wrapper">Сообщение, на которое ответили</p><div class="message-title"><span class="embedded-sender">Тестовое Имя</span></div></div></div>
+        <button class="Button tiny" data-testid="inline-button-callback"><span>Кнопка тестового бота</span></button></div>`,
+    sent: ["Закреплённая тестовая запись", "Сообщение, на которое ответили", "Кнопка тестового бота"],
   },
   {
     id: "weixin",
@@ -490,6 +506,13 @@ export const FIXTURES: Fixture[] = [
     evidence: "guess",
     html: `<div class="sku-name">示例耳机无线降噪款</div><div class="comment-item"><p class="comment-con">音质不错的示例评价</p></div>`,
     sent: ["示例耳机无线降噪款", "音质不错的示例评价"],
+  },
+  {
+    id: "jd",
+    url: "https://chat.jd.com/index.action",
+    evidence: "guess",
+    html: `<div class="msg-item"><div class="msg-text">示例水杯今天可以发货吗</div></div><p class="notice">请勿向他人透露个人信息。</p><button>发送消息</button>`,
+    sent: ["示例水杯今天可以发货吗", "请勿向他人透露个人信息。", "发送消息"],
   },
   {
     id: "github",

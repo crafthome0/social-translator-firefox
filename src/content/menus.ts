@@ -21,12 +21,16 @@ const NAMED = `a, header, aside, ${byClass([
   "nav", "menu", "header", "sidebar", "side-bar", "side_bar", "toolbar", "btn", "button", "tabs", "tab-", "tab_", "-tab", "_tab",
 ])}`;
 
-/** Conversations and people, which sites like to list in a sidebar. */
-const PRIVATE = [
+/** Holds a page's or a dialog's title as often as a menu. */
+const HEADER = `header, ${byClass(["header"])}`;
+const NOT_HEADER = `a, ${byClass(["nav", "menu", "toolbar", "btn", "button", "tabs", "tab-", "tab_", "-tab", "_tab"])}`;
+
+/** Conversations, which sites like to list in a sidebar. */
+const CONVERSATIONS = [
   '[data-list-item-id^="private-channels"], [data-testid*="conversation" i], [class*="convo" i], [class*="dialogs" i]',
   '[class*="chatlist" i], [class*="chat-list" i], [class*="chat_list" i], [class*="conversation" i]',
-  '[href^="mailto:"], [data-social-translator-toggle]',
 ].join(", ");
+const PRIVATE = '[href^="mailto:"], [data-social-translator-toggle]';
 /** Rows of a list may be conversations too, unless they are on a page about the user. */
 const ROW = '[role="treeitem"], [role="row"], [role="log"]';
 /** On the label, its control or right around that: a wider wrapper also holds the buttons beside a name. */
@@ -59,6 +63,8 @@ export function findMenus(
   for (const root of roots) for (const el of root.querySelectorAll("main")) if (regionOf(el) !== "text") hold(el, holding);
   const isPrivate = (owner: HTMLElement, region: Region | null): boolean =>
     owner.closest(PRIVATE) !== null ||
+    // A chat with a shop is read like the rest of what a shop shows its customer.
+    (!(region === "text" && adapter.watchesValues) && owner.closest(CONVERSATIONS) !== null) ||
     leadsToPrivate(owner.closest("a"), adapter) ||
     adapter.isPrivate?.(owner) === true ||
     // On pages about the user each text is judged by itself when it is read, see `personal.ts`.
@@ -77,8 +83,9 @@ export function findMenus(
       if (!owner || seen.has(owner) || !/\p{L}/u.test(node.nodeValue ?? "")) continue;
       seen.add(owner);
       if (!isNear(owner)) continue;
-      const menu = owner.closest<HTMLElement>(selector);
       const region = regionOf(owner);
+      const around = owner.closest<HTMLElement>(selector);
+      const menu = region === "text" && around && isTitle(around) ? null : around;
       if ((!menu && region !== "text") || owner.closest(NOT_TEXT)) continue;
       if (isPrivate(owner, region)) hold(owner, guarded);
       else owners.push([owner, menu, region]);
@@ -86,8 +93,8 @@ export function findMenus(
   }
 
   const found = new Map<HTMLElement, Target>();
-  const add = (body: HTMLElement, kind: "menu" | "post", region: Region | null): void => {
-    if (!found.has(body)) found.set(body, { kind, container: body, body, toggleable: false, ...(region ? { region } : {}) });
+  const add = (body: HTMLElement, kind: "menu" | "post", region: Region | null, label = false): void => {
+    if (!found.has(body)) found.set(body, { kind, container: body, body, toggleable: false, ...(label ? { label } : {}), ...(region ? { region } : {}) });
   };
   for (const [owner, menu, region] of owners) {
     if (isClaimed(owner, claimed) || guarded.has(owner) || holding.has(owner)) continue;
@@ -108,12 +115,19 @@ export function findMenus(
     let block = owner.closest<HTMLElement>(`:not(${INLINE})`) ?? owner;
     const holdsMore = block === document.body || guarded.has(block) || holding.has(block) || (block.childElementCount > 0 && originalText(block).length > MAX_BLOCK);
     if (holdsMore || block.getBoundingClientRect().height === 0) block = owner;
-    // The panel is for documents and letters, which these screens are not.
-    const inPlace = adapter.display === "overlay" || originalText(block).length <= MAX_LABEL;
-    if (block !== document.body) add(block, inPlace ? "menu" : "post", region);
+    // The panel is for documents, which these screens are not.
+    const label = adapter.display === "overlay" || originalText(block).length <= MAX_LABEL;
+    if (block !== document.body) add(block, "post", region, label);
   }
-  return [...found.values()];
+  // The setting for menus decides about a control, also about one inside such a text.
+  const controls = [...found.values()].filter(({ kind }) => kind === "menu").map(({ body }) => body);
+  return [...found.values()].map((target) => {
+    const without = target.kind === "post" && target.body.childElementCount > 0 ? controls.filter((control) => target.body.contains(control)) : [];
+    return without.length > 0 ? { ...target, without } : target;
+  });
 }
+
+const isTitle = (around: HTMLElement): boolean => around.matches(HEADER) && !around.matches(NOT_HEADER) && !around.closest(`${PRESSABLE}, ${BAR}`);
 
 const NOT_TEXT = "script, style, noscript, template, svg, textarea, select, title";
 const INLINE = "a, b, em, font, i, label, s, small, span, strong, sub, sup, u";

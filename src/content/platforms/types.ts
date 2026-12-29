@@ -38,6 +38,10 @@ export interface Target {
   readonly toggleAnchor?: HTMLElement;
   /** Selector for site chrome inside `body` that is not prose. */
   readonly ignore?: string;
+  /** A label or short text that is read and marked like a menu's, whatever its kind. */
+  readonly label?: boolean;
+  /** Controls inside `body` that are targets of their own. */
+  readonly without?: readonly HTMLElement[];
   /** Where personal values may stand in it, see `screens.ts`. */
   readonly region?: Region;
   /** The body is an editable document. Honoured by the overlay only. */

@@ -46,11 +46,11 @@ describe("labels that describe the user are not sent", () => {
       ["添加频道"],
     ],
     [
-      "Telegram's pinned message, replies and bot buttons",
+      "Telegram's names, but its pinned message, replies and bot buttons are",
       "https://web.telegram.org/a/",
       `<div class="HeaderPinnedMessage" role="button"><p>置顶的私聊内容</p></div><div class="InlineButtons"><button>机器人选项</button></div>
         <div class="EmbeddedMessage" role="button"><p>被回复的内容</p></div><div id="Settings"><button><div class="fullName">测试昵称甲</div></button><button>隐私与安全</button></div><button>新建群组</button>`,
-      ["新建群组", "隐私与安全"],
+      ["新建群组", "隐私与安全", "置顶的私聊内容", "机器人选项", "被回复的内容"],
     ],
     ["a name a step further in or out", TOUTIAO, `<div class="author-box"><a href="/x1"><b>测试作者甲</b></a></div><button class="user-chip"><div><p>测试昵称乙</p></div></button>
       <div class="user-menu"><button aria-haspopup="menu"><i></i><b>测试昵称丙</b></button></div><div class="user-info"><a href="/login"><b>登录账户</b></a></div><div class="tab-user_self"><a href="/user/self"><b>我的</b></a></div>`, ["登录账户", "我的"]],
@@ -80,15 +80,15 @@ describe("labels that describe the user are not sent", () => {
     expect(await page.sent()).toEqual(["分享"]);
   });
 
-  test("a document is not changed by the labels in it, nor a letter", async () => {
+  test("a document is not changed by the labels in it, a letter is translated with them", async () => {
     page = await openPage("https://example.notion.site/p", `<div id="doc" class="notion-page-content"><div role="tablist"><div role="tab">文档里的标签</div></div></div>`);
     expect(await text("#doc")).toBe("文档里的标签");
     page.close();
     page = await openPage("https://e.mail.ru/inbox/0:1/", `<div id="letter" class="letter-body"><button>Кнопка в письме</button></div><button id="own">Ответить всем</button>`);
     await page.run(`(async () => { const frame = document.createElement("iframe"); frame.srcdoc = "<button>Кнопка в рамке</button>"; frame.style.height = "80px"; document.body.append(frame); await new Promise((done) => (frame.onload = done)); ${SETTLE} })()`);
-    expect(await text("#letter")).toBe("Кнопка в письме");
+    expect(await text("#letter")).toBe("번역:Кнопка в письме");
     expect(await text("#own")).toBe("번역:Ответить всем");
-    expect(await page.run<string>(`document.querySelector("iframe").contentDocument.body.textContent`)).toBe("Кнопка в рамке");
+    expect(await page.run<string>(`document.querySelector("iframe").contentDocument.body.textContent`)).toBe("번역:Кнопка в рамке");
   });
 });
 

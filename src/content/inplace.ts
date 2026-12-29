@@ -141,8 +141,8 @@ export interface Replacement {
   lendOriginal?(): void;
   /** The element whose text this replaces. */
   readonly body: HTMLElement;
-  /** Whether any of its texts stands in this element, outside what `ignore` names. */
-  covers?(el: HTMLElement, ignore?: string): boolean;
+  /** Whether any of its texts stands in this element, outside what is excepted. */
+  covers?(el: HTMLElement, except: Pick<CaptureOptions, "ignore" | "without">): boolean;
   /** How much longer the text is than the site made it. */
   growth?(): number;
   /** Whether a translation is on the page, or behind its original/translation button. */
@@ -272,7 +272,7 @@ interface GroupMember {
 export function createReplacement(
   container: HTMLElement,
   body: HTMLElement,
-  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; menu?: boolean; verbatim?: readonly RegExp[]; isPersonal?: (node: Text) => boolean } = {},
+  options: { toggle?: boolean; toggleGroup?: HTMLElement; toggleAnchor?: HTMLElement; ignore?: string; without?: readonly HTMLElement[]; menu?: boolean; verbatim?: readonly RegExp[]; isPersonal?: (node: Text) => boolean } = {},
 ): Replacement {
   const { nodes, originals, segments, rebuild } = captureText(body, options);
   let applied: string[] | null = null;
@@ -444,7 +444,7 @@ export function createReplacement(
       });
     },
 
-    covers: (el, ignore) => nodes.some((node) => el.contains(node) && !(ignore && node.parentElement?.closest(ignore))),
+    covers: (el, { ignore, without }) => nodes.some((node) => el.contains(node) && !(ignore && node.parentElement?.closest(ignore)) && !without?.some((part) => part.contains(node))),
 
     growth: () => {
       const current = applied;
@@ -497,6 +497,8 @@ export function createReplacement(
 export interface CaptureOptions {
   /** Site chrome inside a body, such as a message's own timestamp. */
   ignore?: string;
+  /** Parts of a body that are translated on their own. */
+  without?: readonly HTMLElement[];
   /** Reads editable documents. Only for the overlay, which never writes to the page. */
   readEditable?: boolean;
   /** A control's label: short words count, and its badge and shortcut are kept. */
@@ -708,6 +710,7 @@ function collectTranslatableTextNodes(root: HTMLElement, options: CaptureOptions
       // has said their chats use code blocks for prose.
       if (parent.closest("time, address")) return NodeFilter.FILTER_REJECT;
       if (options.ignore && parent.closest(options.ignore)) return NodeFilter.FILTER_REJECT;
+      if (options.without?.some((part) => part.contains(node))) return NodeFilter.FILTER_REJECT;
       if (blocked(node)) return NodeFilter.FILTER_REJECT;
       // WeChat renders every plain chat message as a <pre>.
       if (!translateCode && parent.closest("code, pre:not(.js_message_plain)")) return NodeFilter.FILTER_REJECT;

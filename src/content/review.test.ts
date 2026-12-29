@@ -557,7 +557,7 @@ test("turning a kind off also undoes text that is hidden just then", async () =>
   expect(await text("#post")).toBe("珍贵画面");
 });
 
-test("a letter inside a same-origin frame is read into the panel", async () => {
+test("a letter inside a same-origin frame is translated in its own place", async () => {
   page = await openPage("https://e.mail.ru/inbox/", `<iframe id="frame" style="width:600px;height:300px"></iframe>`);
   await page.run(`(async () => {
     const letter = frame.contentDocument;
@@ -565,8 +565,11 @@ test("a letter inside a same-origin frame is read into the panel", async () => {
     window.before = letter.documentElement.outerHTML;
     ${SETTLE}${SETTLE}
   })()`);
-  expect(await page.panel()).toEqual(["번역:Добрый день, коллеги"]);
+  expect(await page.panel()).toEqual([]);
+  expect(await page.run<string>("frame.contentDocument.body.textContent")).toBe("번역:Добрый день, коллеги");
+  await page.press("원문 보기");
   expect(await page.run<boolean>("frame.contentDocument.documentElement.outerHTML === before")).toBe(true);
+  await page.press("번역 보기");
   // A compose frame is an editor.
   await page.run(`(async () => {
     frame.contentDocument.designMode = "on";
@@ -574,6 +577,7 @@ test("a letter inside a same-origin frame is read into the panel", async () => {
     ${SETTLE}${SETTLE}
   })()`);
   expect(await page.sent()).toEqual(["Добрый день, коллеги"]);
+  expect(await page.run<string>("frame.contentDocument.body.innerHTML")).toBe('<div class="letter-body"><p>Черновик письма</p></div>');
 });
 
 describe("every site switched at once from the popup", () => {

@@ -62,7 +62,9 @@ let settings: Settings;
 
 let replacements = new WeakMap<HTMLElement, Replacement>();
 /** The same replacements, listable, so undoing does not depend on finding targets again. */
-const live = new Map<WeakRef<Replacement>, TargetKind>();
+const live = new Map<WeakRef<Replacement>, Shown>();
+type Shown = Pick<Target, "kind" | "label">;
+const isLabel = ({ kind, label }: Shown): boolean => kind === "menu" || label === true;
 interface Failure {
   text: string;
   tries: number;
@@ -172,7 +174,7 @@ function syncControls(): void {
   if (!isActive()) return setControls([]);
   // Discord and X keep their button on each post, but a label has none.
   const hasPostToggles = adapter === discordAdapter || adapter === xAdapter;
-  const translated = [...live].some(([ref, kind]) => (!hasPostToggles || kind === "menu") && ref.deref()?.isApplied());
+  const translated = [...live].some(([ref, shown]) => (!hasPostToggles || isLabel(shown)) && ref.deref()?.isApplied());
   setControls([
     ...(settings.translateMode === "manual" || showingOriginal
       ? [{ title: TRANSLATION_TITLE, onClick: translatePage }]
@@ -242,13 +244,13 @@ const editingObserver = new MutationObserver((records) => {
   // no longer cover, such as an article its author has begun to edit.
   const overlay = adapter.display === "overlay";
   const shown = overlay && attributes.length > 0 ? new Set(adapter.findTargets(document).map(({ body }) => body)) : null;
-  for (const [ref, kind] of live) {
+  for (const [ref, target] of live) {
     const replacement = ref.deref();
     if (!replacement) continue;
     const { body } = replacement;
     // One part of a text can become an editor, not only the whole of it.
     const lost =
-      overlay && kind !== "menu"
+      overlay && !isLabel(target)
         ? shown !== null && !shown.has(body)
         : isEditable(body) || editors.some((editor) => body.contains(editor));
     if (lost) replacement.revert();
@@ -280,9 +282,9 @@ function lendLabels(event: Event): void {
     for (const ref of live.keys()) ref.deref()?.lendOriginal?.();
     return;
   }
-  const shown = [...live].flatMap(([ref, kind]) => {
+  const shown = [...live].flatMap(([ref, target]) => {
     const replacement = ref.deref();
-    return replacement?.isApplied() ? [{ replacement, body: replacement.body, isMenu: kind === "menu" }] : [];
+    return replacement?.isApplied() ? [{ replacement, body: replacement.body, isMenu: isLabel(target) }] : [];
   });
   // The whole control, wherever in it the press lands. One without a role is the nearest element with a label in it.
   const control = pressed ?? path.find((el) => shown.some(({ body, isMenu }) => isMenu && el.contains(body)));
@@ -345,7 +347,7 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
   }
 
   // Every read comes before the first write, or each target would force a new layout.
-  // Documents and mail are private: only what is being read is sent.
+  // Documents are private: only what is being read is sent.
   const margin = overlay || pressed ? 0 : NEAR_MARGIN;
   const isNear = ({ kind, container, body }: Target): boolean =>
     wantsKind(kind) &&
@@ -353,7 +355,7 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
     (!only || only.has(container)) &&
     isOnScreen(body, margin) &&
     body.checkVisibility();
-  // A frame in a mailbox or beside a document holds the letter or the document.
+  // A frame beside a document holds the document.
   const roots = [document.body, ...(overlay ? [] : (adapter.innerRoots?.() ?? []))];
   const regionOf = findRegions(adapter, roots);
   const content = adapter
@@ -364,10 +366,11 @@ function scan({ pressed = false, only }: { pressed?: boolean; only?: ReadonlySet
       return region ? { ...target, region } : target;
     });
   const menus = only ? [] : findMenus(adapter, roots, content, (el) => isOnScreen(el, margin), growth(), regionOf);
-  const stale = [...outermost(content.filter(isNear)), ...outermost(menus.filter(isNear))].filter(({ kind, container, body }) => {
+  const stale = [...outermost(content.filter(isNear)), ...outermost(menus.filter(isNear))].filter((target) => {
+    const { container, body } = target;
     const existing = replacements.get(container);
     // Never a block the user is still typing.
-    return (!existing || existing.isStale()) && !(overlay && kind !== "menu" && isBeingEdited(body));
+    return (!existing || existing.isStale()) && !(overlay && !isLabel(target) && isBeingEdited(body));
   });
 
   // What the reader sees is packed and sent before what is only nearby.
@@ -398,8 +401,8 @@ function contentRegion({ kind, body }: Target, region: Region | null): Region | 
 /** How much longer each element is than the site made it, for the translated labels in it. */
 function growth(): Map<Node, number> {
   const grown = new Map<Node, number>();
-  for (const [ref, kind] of live) {
-    const label = kind === "menu" ? ref.deref() : undefined;
+  for (const [ref, shown] of live) {
+    const label = isLabel(shown) ? ref.deref() : undefined;
     const by = label?.growth?.() ?? 0;
     if (!label || by === 0) continue;
     for (let node: Node | null = label.body; node; node = node.parentNode) grown.set(node, (grown.get(node) ?? 0) + by);
@@ -409,10 +412,13 @@ function growth(): Map<Node, number> {
 
 /** Drops targets inside another one: both would hold the same text and undo each other. */
 function outermost(targets: readonly Target[]): Target[] {
-  const bodies = new Set<Node>();
-  const distinct = targets.filter(({ body }) => !bodies.has(body) && bodies.add(body));
+  const bodies = new Map<Node, Target>();
+  const distinct = targets.filter((target) => !bodies.has(target.body) && bodies.set(target.body, target));
   return distinct.filter(({ body }) => {
-    for (let node = body.parentNode; node; node = node.parentNode) if (bodies.has(node)) return false;
+    for (let node = body.parentNode; node; node = node.parentNode) {
+      const outer = bodies.get(node);
+      if (outer && !outer.without?.includes(body)) return false;
+    }
     return true;
   });
 }
@@ -430,21 +436,22 @@ function replace(target: Target, insist: boolean): Replacement | null {
   // replacement is rebuilt against the current text nodes. Cached segments make
   // this free for the part that was already translated.
   const replacement =
-    adapter.display === "overlay" && target.kind !== "menu"
+    adapter.display === "overlay" && !isLabel(target)
       ? createOverlayReplacement(target.body, { ...target, ...valueOptions(target) })
       : createReplacement(container, target.body, {
         toggle: target.toggleable === true,
-        menu: target.kind === "menu",
+        menu: isLabel(target),
         ...valueOptions(target),
         ...(target.toggleGroup ? { toggleGroup: target.toggleGroup } : {}),
         ...(target.toggleAnchor ? { toggleAnchor: target.toggleAnchor } : {}),
         ...(target.ignore ? { ignore: target.ignore } : {}),
+        ...(target.without ? { without: target.without } : {}),
       });
   if (replacement.segments.length === 0) return null;
   const failed = failures.get(container);
   if (!insist && failed?.text === textOf(replacement) && !mayRetry(failed)) return null;
   replacements.set(container, replacement);
-  live.set(new WeakRef(replacement), target.kind);
+  live.set(new WeakRef(replacement), { kind: target.kind, label: isLabel(target) });
   return replacement;
 }
 
@@ -460,10 +467,10 @@ function valueOptions({ region }: Target): { verbatim: RegExp[]; isPersonal?: (n
  * A text can come under another element, as when a badge is put in a label or the app moves to a
  * page with other rules. Its translation goes back first, or it would be taken for the original.
  */
-function releaseOverlaps({ body, ignore }: Target): void {
+function releaseOverlaps({ body, ...except }: Target): void {
   for (const ref of live.keys()) {
     const label = ref.deref();
-    if (!label?.covers?.(body, ignore)) continue;
+    if (!label?.covers?.(body, except)) continue;
     label.revert();
     live.delete(ref);
     replacements.delete(label.body);
@@ -491,11 +498,11 @@ function wantsKind(kind: TargetKind): boolean {
 
 /** Undoes replacements whose kind the user has just switched off. */
 function revertUnwantedKinds(): void {
-  revertAll((kind) => !wantsKind(kind));
+  revertAll(({ kind }) => !wantsKind(kind));
 }
 
-function revertAll(isUnwanted: (kind: TargetKind) => boolean = () => true): void {
-  const gone = [...live].filter(([, kind]) => isUnwanted(kind));
+function revertAll(isUnwanted: (shown: Shown) => boolean = () => true): void {
+  const gone = [...live].filter(([, shown]) => isUnwanted(shown));
   const revert = (): void => {
     for (const [ref] of gone) {
       ref.deref()?.revert();
@@ -503,7 +510,7 @@ function revertAll(isUnwanted: (kind: TargetKind) => boolean = () => true): void
     }
   };
   // The newest message stays in sight on the way back too.
-  const message = adapter.isChat && gone.map(([ref, kind]) => (kind === "post" ? ref.deref()?.body : undefined)).find((body) => body?.isConnected);
+  const message = adapter.isChat && gone.map(([ref, { kind, label }]) => (kind === "post" && !label ? ref.deref()?.body : undefined)).find((body) => body?.isConnected);
   if (message) keepAtEnd(message, revert);
   else revert();
 }
@@ -521,7 +528,7 @@ async function retranslate(entries: readonly Entry[]): Promise<void> {
   // Reverted or rebuilt since, by a setting, an edit or the site itself.
   const isCurrent = ({ target, replacement }: Entry): boolean =>
     replacements.get(target.container) === replacement && !replacement.isStale();
-  const isMenu = entries.every(({ target }) => target.kind === "menu");
+  const isMenu = entries.every(({ target }) => isLabel(target));
   const job: Job = {
     texts: entries.flatMap(({ replacement }) => replacement.segments),
     // X annotates post bodies with `lang`, so the source language is known without
