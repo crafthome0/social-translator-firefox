@@ -129,20 +129,24 @@ const exempted = new WeakMap<HTMLElement, string>();
 /** Roots whose guard we pause, with the latest reason to. */
 const paused = new WeakMap<Element, object>();
 
-/** Changes something without the page's guard undoing it: that looks once the change is made, and not at the root's own attributes. */
-function pauseGuard({ root: selector, attribute }: NonNullable<PlatformAdapter["guardPause"]>, body: HTMLElement): void {
+/** Makes a change without the page's guard undoing it: that looks once the change is made, and not at the root's own attributes. */
+function pauseGuard({ root: selector, attribute }: NonNullable<PlatformAdapter["guardPause"]>, body: HTMLElement, change: () => void): void {
   const root = body.closest(selector);
   // The page's own mark stays.
-  if (!root || (root.hasAttribute(attribute) && !paused.has(root))) return;
+  if (!root || (root.hasAttribute(attribute) && !paused.has(root))) return change();
   const reason = {};
   paused.set(root, reason);
   root.setAttribute(attribute, "");
-  // Behind the guard, which the change right after this calls first.
-  queueMicrotask(() => {
-    if (paused.get(root) !== reason) return;
-    paused.delete(root);
-    root.removeAttribute(attribute);
-  });
+  try {
+    change();
+  } finally {
+    // Behind the guard, which the change has called by now.
+    queueMicrotask(() => {
+      if (paused.get(root) !== reason) return;
+      paused.delete(root);
+      root.removeAttribute(attribute);
+    });
+  }
 }
 
 export function originalOf(node: Text): string {
@@ -354,8 +358,8 @@ export function createReplacement(
     if (attribute === undefined) return;
     queueMicrotask(() => {
       if (body.hasAttribute(REPLACED_ATTR)) return;
-      if (options.guardPause) pauseGuard(options.guardPause, body);
-      body.removeAttribute(attribute);
+      if (options.guardPause) pauseGuard(options.guardPause, body, () => body.removeAttribute(attribute));
+      else body.removeAttribute(attribute);
       exempted.delete(body);
     });
   };

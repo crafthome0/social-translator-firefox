@@ -232,6 +232,26 @@ describe("public Notion pages are translated in place", () => {
     });
   }
 
+  for (const [name, leave] of [
+    ["the original is asked for", () => page.press("원문 보기")],
+    ["the extension is turned off", () => change({ enabled: false })],
+  ] as const) {
+    test(`nor by a guard that only wakes for the void itself, when ${name}`, async () => {
+      page = await openPage("https://example.notion.site/Page-1", "");
+      const narrow = GUARD.replace("attributes: true, attributeOldValue: true", `attributeFilter: ["data-content-editable-void"], attributeOldValue: true`);
+      expect(narrow).not.toBe(GUARD);
+      // One block: a second one would put the end of the pause off by itself.
+      const block = `<div data-content-editable-root="true"><div class="notion-selectable notion-text-block"><div id="body" class="content-editable-leaf-rtl" contenteditable="false">A single paragraph</div></div></div>`;
+      await page.run(`(async () => { document.body.innerHTML = ${JSON.stringify(block)}; ${narrow} ${SETTLE}${SETTLE} })()`);
+      expect(await text("#body")).toBe("번역:A single paragraph");
+      expect(await page.run<number>(`document.querySelectorAll("[data-content-editable-void]").length`)).toBe(1);
+      await leave();
+      expect(await text("#body")).toBe("A single paragraph");
+      expect(await page.run<number>(`document.querySelectorAll("[data-content-editable-void]").length`)).toBe(0);
+      expect(await page.run<number>(LEFT)).toBe(0);
+    });
+  }
+
   test("a mark of the page's own around an error stays", async () => {
     page = await openPage("https://example.notion.site/Page-1", "");
     await guarded(PUBLIC);
