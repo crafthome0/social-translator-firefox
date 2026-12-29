@@ -90,7 +90,7 @@ Only the engine you choose receives text. If it fails or hits a rate limit, the 
 | Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://sso.toutiao.com/*` |
 | Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://passport.weibo.com/*`, `https://account.weibo.com/*` |
 | Baidu Tieba | `https://tieba.baidu.com/*`, `https://passport.baidu.com/*` |
-| Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
+| Weixin Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
 | Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
 | Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*`, `https://cashier*.alipay.com/*` (numbered cashier hosts) |
@@ -192,7 +192,7 @@ bun run check-build
 | Toutiao | `https://www.toutiao.com/*`, `https://m.toutiao.com/*`, `https://sso.toutiao.com/*` |
 | Weibo | `https://weibo.com/*`, `https://www.weibo.com/*`, `https://weibo.cn/*`, `https://www.weibo.cn/*`, `https://m.weibo.cn/*`, `https://passport.weibo.com/*`, `https://account.weibo.com/*` |
 | Baidu Tieba | `https://tieba.baidu.com/*`, `https://passport.baidu.com/*` |
-| Weixin / QQ Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
+| Weixin Web | `https://wx.qq.com/*`, `https://wx2.qq.com/*`, `https://wx8.qq.com/*`, `https://web.wechat.com/*`, `https://web.weixin.qq.com/*`, `https://mp.weixin.qq.com/*` |
 | Tencent Docs | `https://docs.qq.com/*` |
 | Zhihu | `https://www.zhihu.com/*`, `https://zhihu.com/*`, `https://zhuanlan.zhihu.com/*` |
 | Taobao | `https://*.taobao.com/*`, `https://cashier.alipay.com/*`, `https://excashier.alipay.com/*`, `https://cashier*.alipay.com/*` (번호 붙은 결제 호스트) |

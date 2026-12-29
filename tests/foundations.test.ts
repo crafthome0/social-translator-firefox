@@ -349,7 +349,7 @@ describe("sites", () => {
     ]);
   });
 
-  test("shows Weibo, Baidu Tieba, Telegraph, and Weixin / QQ Web with their hosts", () => {
+  test("shows Weibo, Baidu Tieba, Telegraph, and Weixin Web with their hosts", () => {
     const weibo = SITES.find((site) => site.id === "weibo");
     expect(weibo?.label).toBe("Weibo");
     expect(weibo?.matches).toEqual([
@@ -368,7 +368,7 @@ describe("sites", () => {
     expect(telegraph?.label).toBe("Telegraph");
     expect(telegraph?.matches).toEqual(["https://telegra.ph/*"]);
     const weixin = SITES.find((site) => site.id === "weixin");
-    expect(weixin?.label).toBe("Weixin / QQ Web");
+    expect(weixin?.label).toBe("Weixin Web");
     expect(weixin?.matches).toEqual([
       "https://wx.qq.com/*",
       "https://wx2.qq.com/*",

@@ -106,7 +106,7 @@ export const SITES: readonly SiteInfo[] = [
   },
   {
     id: "weixin",
-    label: "Weixin / QQ Web",
+    label: "Weixin Web",
     matches: [
       "https://wx.qq.com/*",
       "https://wx2.qq.com/*",

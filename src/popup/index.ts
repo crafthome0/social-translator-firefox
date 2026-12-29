@@ -177,6 +177,9 @@ const pruneCacheButton = el<HTMLButtonElement>("prune-cache");
 const cacheInfo = el<HTMLParagraphElement>("cache-info");
 const status = el<HTMLParagraphElement>("status");
 
+const version = ext().runtime.getManifest?.().version;
+if (version) el("version").textContent = `v${version}`;
+
 for (const [code, label] of LANGUAGES) {
   const option = document.createElement("option");
   option.value = code;

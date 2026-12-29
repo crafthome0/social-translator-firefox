@@ -48,6 +48,7 @@ const FAKE_API = `<script>
     },
     runtime: {
       id: "ext-id",
+      ...(localStorage.getItem("noManifest") ? {} : { getManifest: () => (__MANIFEST__) }),
       getURL: (path) => "chrome-extension://ext-id/" + path,
       async sendMessage(message) {
         if (message.kind === "openai-models") {
@@ -156,7 +157,8 @@ const readSecret = () =>
 beforeAll(async () => {
   const built = await Bun.build({ entrypoints: [`${root}src/popup/index.ts`], target: "browser", format: "esm" });
   const script = await built.outputs[0]!.text();
-  const html = (await Bun.file(`${root}public/popup.html`).text()).replace("<body>", `<body>${FAKE_API}`);
+  const fakeApi = FAKE_API.replace("__MANIFEST__", await Bun.file(`${root}public/manifest.json`).text());
+  const html = (await Bun.file(`${root}public/popup.html`).text()).replace("<body>", `<body>${fakeApi}`);
   server = Bun.serve({
     port: 0,
     fetch(request) {
@@ -358,15 +360,30 @@ test("opens the popup in a separate window", async () => {
   }))`);
   await open();
   expect(
-    await run<{ text: string | null; type: string | null; inHeader: boolean }>(`(() => {
+    await run<Record<string, unknown>>(`(() => {
       const button = document.getElementById("open-window");
+      const icon = button?.querySelector("svg");
       return {
-        text: button?.textContent ?? null,
+        text: button?.textContent.trim() ?? null,
+        label: button?.getAttribute("aria-label") ?? null,
+        title: button?.title ?? null,
+        iconHidden: icon?.getAttribute("aria-hidden") ?? null,
+        iconStroke: icon?.getAttribute("stroke") ?? null,
+        iconVisible: Boolean(icon?.checkVisibility() && icon.getBoundingClientRect().width > 0),
         type: button?.type ?? null,
         inHeader: Boolean(button?.closest(".title-row")),
       };
     })()`),
-  ).toEqual({ text: "별도 창으로 열기", type: "button", inHeader: true });
+  ).toEqual({
+    text: "",
+    label: "별도 창으로 열기",
+    title: "별도 창으로 열기",
+    iconHidden: "true",
+    iconStroke: "currentColor",
+    iconVisible: true,
+    type: "button",
+    inHeader: true,
+  });
   await run(`(() => {
     window.__windowCreateCalls = [];
     document.getElementById("open-window").click();
@@ -377,6 +394,102 @@ test("opens the popup in a separate window", async () => {
   ).toEqual([{ url: "chrome-extension://ext-id/popup.html", type: "popup", width: 360, height: 760 }]);
   await resetAll();
 });
+
+/** Runs in a window as narrow as the toolbar popup. */
+const atPopupWidth = async (body: () => Promise<void>) => {
+  const wide = view;
+  view = new WebView({ width: 300, height: 900 });
+  try {
+    await body();
+  } finally {
+    view.close();
+    view = wide;
+  }
+};
+
+test("shows only the manifest version beside the title, on one line at 300px", async () => {
+  const { version } = (await Bun.file(`${root}public/manifest.json`).json()) as { version: string };
+  await atPopupWidth(async () => {
+    await open();
+    expect(
+      await run<Record<string, unknown>>(`(() => {
+        const title = document.querySelector(".title-row h1");
+        const version = document.getElementById("version");
+        const [a, b, c] = [title, version, document.getElementById("open-window")].map((node) => node.getBoundingClientRect());
+        return {
+          title: title.textContent,
+          version: version.textContent,
+          besideTitle: title.nextElementSibling === version,
+          inOrder: a.right <= b.left && b.right <= c.left,
+          oneLine: a.height < 30 && b.height < 30 && b.top < a.bottom && a.top < b.bottom,
+        };
+      })()`),
+    ).toEqual({ title: "Social Translator", version: `v${version}`, besideTitle: true, inOrder: true, oneLine: true });
+
+    await run(`localStorage.setItem("noManifest", "1")`);
+    await open();
+    expect(await run<string>(`document.getElementById("version").textContent`)).toBe("");
+    await run(`localStorage.removeItem("noManifest")`);
+  });
+});
+
+test("nothing overflows sideways at 300px with any engine, long values, or model pickers", async () => {
+  const long = "long-value-".repeat(20);
+  /** Names of the elements past the body's content edge, plus the page itself when it scrolls sideways. */
+  const overflowing = () =>
+    run<string[]>(`(() => {
+      const page = document.documentElement;
+      const body = document.body;
+      const edge = body.getBoundingClientRect().right - parseFloat(getComputedStyle(body).paddingRight);
+      const past = [...document.querySelectorAll("fieldset, label, span, p, input, select, button, .model-row, .title-row")]
+        .filter((node) => node.checkVisibility() && node.getBoundingClientRect().right > edge + 0.01)
+        .map((node) => node.id || node.tagName);
+      if (page.scrollWidth > page.clientWidth) past.push("page " + page.scrollWidth + " > " + page.clientWidth);
+      return past;
+    })()`);
+  const failures: string[] = [];
+  await atPopupWidth(async () => {
+    for (const withModels of [false, true]) {
+      for (const engine of ["google-free", "google-official", "openai-compatible", "codex"]) {
+        await resetAll();
+        const reply = withModels ? { ok: true, value: [{ id: long }] } : { ok: false, error: long };
+        await run(`(() => {
+          localStorage.setItem("sync:settings", JSON.stringify({ settings: ${JSON.stringify({
+            preferredProvider: engine,
+            openaiBaseUrl: `https://${"sub.".repeat(20)}example.com/v1`,
+            openaiModel: long,
+            codexModel: long,
+            sourceLanguages: ["en"],
+          })} }));
+          localStorage.setItem("modelsReply", ${JSON.stringify(JSON.stringify(reply))});
+          localStorage.setItem("codexModelsReply", ${JSON.stringify(JSON.stringify(reply))});
+          localStorage.setItem("codexStatusReply", ${JSON.stringify(
+            JSON.stringify({ ok: true, value: { loggedIn: true, email: `${long}@example.com` } }),
+          )});
+        })()`);
+        await open();
+        const section = { "openai-compatible": "openai", codex: "codex" }[engine];
+        if (section) {
+          await waitUntil(
+            withModels
+              ? `document.getElementById("${section}-model-pick").checkVisibility()`
+              : `document.getElementById("${section}-model-error").checkVisibility()`,
+          );
+        }
+        await run(`["google-api-key", "openai-api-key"].forEach((id) => { document.getElementById(id).value = "${long}"; })`);
+        const past = await overflowing();
+        if (past.length > 0) failures.push(`${engine}${withModels ? " with models" : ""}: ${past.join(", ")}`);
+        if (section) {
+          expect(
+            await run<number>(`document.getElementById("${section}-model").getBoundingClientRect().width`),
+          ).toBeGreaterThan(60);
+        }
+      }
+    }
+    await resetAll();
+  });
+  expect(failures).toEqual([]);
+}, 20_000);
 
 test("ignores a removed kook entry in old stored settings", async () => {
   await resetAll();
